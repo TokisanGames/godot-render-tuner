@@ -1,0 +1,14 @@
+[remap]
+
+importer="glsl"
+type="RDShaderFile"
+uid="uid://dimjttfw2vyhv"
+path="res://.godot/imported/xe_gtao_prefilter_depths.glsl-35ef02768ce1a3a612509c6785a58aea.res"
+
+[deps]
+
+source_file="res://addons/render_tuner/modules/xegtao/shaders/xe_gtao_prefilter_depths.glsl"
+dest_files=["res://.godot/imported/xe_gtao_prefilter_depths.glsl-35ef02768ce1a3a612509c6785a58aea.res"]
+
+[params]
+

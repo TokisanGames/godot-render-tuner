@@ -1,0 +1,14 @@
+[remap]
+
+importer="glsl"
+type="RDShaderFile"
+uid="uid://hm4rmk1t3buj"
+path="res://.godot/imported/xe_gtao_denoise.glsl-de1f41ac1f28d2067f6f1b47e3b3eacc.res"
+
+[deps]
+
+source_file="res://addons/render_tuner/modules/xegtao/shaders/xe_gtao_denoise.glsl"
+dest_files=["res://.godot/imported/xe_gtao_denoise.glsl-de1f41ac1f28d2067f6f1b47e3b3eacc.res"]
+
+[params]
+

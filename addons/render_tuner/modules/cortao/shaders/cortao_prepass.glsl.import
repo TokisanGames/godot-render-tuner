@@ -1,0 +1,14 @@
+[remap]
+
+importer="glsl"
+type="RDShaderFile"
+uid="uid://bdoc1boos65un"
+path="res://.godot/imported/cortao_prepass.glsl-774f98a7f06d7154bd3129c09f209d71.res"
+
+[deps]
+
+source_file="res://addons/render_tuner/modules/cortao/shaders/cortao_prepass.glsl"
+dest_files=["res://.godot/imported/cortao_prepass.glsl-774f98a7f06d7154bd3129c09f209d71.res"]
+
+[params]
+
