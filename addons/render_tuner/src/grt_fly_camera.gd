@@ -4,7 +4,7 @@ extends Camera3D
 ## captured, mouse wheel adjusts FOV, Shift sprints. Movement keys are polled
 ## directly with physical keycodes — the addon registers no InputMap entries,
 ## so the host project's bindings are never used or overridden. (Reset and
-## mouse-release hotkeys live in GRTConfig.)
+## mouse-release hotkeys live in the tuner session.)
 
 signal fov_changed(fov: float)
 
@@ -21,8 +21,8 @@ const KEY_FORWARD := KEY_W
 const KEY_BACK := KEY_S
 const KEY_LEFT := KEY_A
 const KEY_RIGHT := KEY_D
-const KEYS_UP: Array[Key] = [KEY_SPACE, KEY_E]
-const KEYS_DOWN: Array[Key] = [KEY_CTRL, KEY_Q]
+const KEYS_UP: Array[Key] = [KEY_E]
+const KEYS_DOWN: Array[Key] = [KEY_Q]
 const KEY_FAST := KEY_SHIFT
 
 var _yaw: float = 0.0
@@ -61,23 +61,13 @@ func reset_pose() -> void:
 	adjust_fov(_home_fov)
 
 
-## True once the user has flown or changed FOV since the last save_home_pose().
-## GRTConfig uses this to stop copying a late-arriving game camera once the
-## user has taken control.
-func has_moved_from_home() -> bool:
-	if not _has_home:
-		return false
-	return not global_transform.is_equal_approx(_home_transform) \
-			or not is_equal_approx(fov, _home_fov)
-
-
 func adjust_fov(value: float) -> void:
 	fov = clampf(value, min_fov, max_fov)
 	fov_changed.emit(fov)
 
 
 ## Handles mouse look and wheel FOV. Returns true when the event was used, so
-## GRTConfig's root input catcher can consume it before the game's UI (which
+## The tuner session's root input catcher can consume it before the game's UI (which
 ## otherwise takes the wheel) sees it. Also called from _unhandled_input for
 ## a standalone fly camera.
 func handle_look_input(event: InputEvent) -> bool:

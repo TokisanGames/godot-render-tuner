@@ -62,6 +62,20 @@ static func scene_section_for(scene: Node) -> String:
 	return scene.scene_file_path
 
 
+## The overlay's meta settings ([global] "tuner" dict): apply_at_start,
+## persist, overlay_in_export, hotkey_key. These are the overlay's own state
+## and are saved immediately when changed, independent of the persist toggle
+## (otherwise it could never be turned back on).
+func load_tuner() -> Dictionary:
+	var value: Variant = get_value(GLOBAL_SECTION, "tuner", {})
+	return value if value is Dictionary else {}
+
+
+func save_tuner(meta: Dictionary) -> void:
+	set_value(GLOBAL_SECTION, "tuner", meta)
+	save()
+
+
 func reload() -> void:
 	_config = ConfigFile.new()
 	_dirty = false

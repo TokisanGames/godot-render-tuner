@@ -66,8 +66,6 @@ func _update_text() -> void:
 		lines.append("GPU: %.2f ms" % _gpu_ms)
 	else:
 		lines.append("GPU: n/a")
-	if _ao != null:
-		lines.append("Mode: %s" % _ao.get_mode_name(_ao.get_mode()))
 	if _camera != null:
 		lines.append("FOV: %d" % roundi(_camera.fov))
 	var out: String = ""

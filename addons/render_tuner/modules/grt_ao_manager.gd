@@ -56,8 +56,8 @@ var _config_loaded: bool = false
 ## True once the user changes a mode or setting: stop mirroring the host.
 var _user_modified: bool = false
 ## True while restore() loads the saved state: boot must not look like a user
-## edit, or GRTConfig would rewrite grt_config.ini and replace a saved mode
-## whose optional module is currently deleted with the fallback mode.
+## edit, or the boot applier would rewrite grt_config.ini and replace a saved
+## mode whose optional module is currently deleted with the fallback mode.
 var _restoring: bool = false
 var _env: Environment
 var _lights: Array[Light3D] = []

@@ -1,27 +1,58 @@
 class_name GRTRuntime
 extends Node
-## Autoload singleton (registered as "GRT"). Applies grt_config.ini at startup
-## so a game runs with its saved tuning with no scene wiring at all: it finds
-## the environment (WorldEnvironment, else the world's own Environment), the
-## first DirectionalLight3D and the active camera, then applies the global
-## config followed by the current scene's overrides. It never creates UI.
+## Autoload singleton (registered as "GRT"). With the plugin installed it
+## consumes nothing while the game runs: no per-frame polling, no UI. It only
+## reacts to events:
 ##
-## The in-game overlay, HUD and configurator takeover exist only when a
-## GRTConfig node is in the scene tree. Nodes created here (the AO manager,
-## render options) live under the autoload, never inside the user's scene.
+## - Scene content arriving (a WorldEnvironment or a new root child, e.g. a
+##   loading screen finishing): applies grt_config.ini for the current scene —
+##   the environment (WorldEnvironment, else the world's own Environment), the
+##   first DirectionalLight3D and the active camera — unless the overlay's
+##   "load environment settings at start" setting is off. The scene's existing
+##   SSAO state is always read so the panel can mirror it, but nothing is
+##   written until the operator changes something.
+## - The overlay hotkey (Ctrl+Alt+<key>, default F1, rebindable in the
+##   overlay): opens or closes the tuner session (GRTTuner).
 ##
-## If the editor plugin has been disabled, this autoload early-exits: a stale
-## entry in an exported project then does nothing.
+## Nodes created here (the AO manager, render options, tuner session) live
+## under the autoload, never inside the user's scene. If the editor plugin has
+## been disabled, this autoload early-exits: a stale entry in an exported
+## project then does nothing.
 
 const PLUGIN_PATH := "res://addons/render_tuner/plugin.cfg"
+
+## Canonical defaults for the overlay meta settings ([global] "tuner" in
+## grt_config.ini). meta_get() falls back to these when a key is not stored.
+const META_DEFAULTS: Dictionary = {
+	"apply_at_start": true,
+	"persist": true,
+	"overlay_in_export": false,
+	"hotkey_key": KEY_F1,
+}
+
+## Plugin version, mirrored from plugin.cfg's `version` — bump both together.
+## Read-only by design, for hosts that want to show or check it.
+@export_custom(PROPERTY_HINT_NONE, "", PROPERTY_USAGE_EDITOR | PROPERTY_USAGE_READ_ONLY)
+var version: String = "0.3.0-dev"
+
+signal tuner_meta_changed(key: String)
 
 ## The shared AO manager, created lazily on first use. Child of this autoload.
 var ao: GRTAOManager
 ## The shared render-options provider, created lazily on first use.
 var render_options: GRTRenderOptions
 var store: GRTConfigStore
+## The active tuner session, created by open_tuner() and freed by
+## close_tuner(). Null while the game runs untouched.
+var tuner: GRTTuner
 
-var _last_scene: Node = null
+## Overlay meta settings ([global] "tuner" in grt_config.ini):
+## apply_at_start, persist, overlay_in_export, hotkey_key.
+var _tuner_meta: Dictionary = {}
+## Cached hotkey key from the meta (physical keycode; modifiers are Ctrl+Alt).
+var _hotkey_key: int = KEY_F1
+var _apply_scheduled: bool = false
+var _reapply_scheduled: bool = false
 
 
 func _ready() -> void:
@@ -29,24 +60,149 @@ func _ready() -> void:
 		return
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	store = GRTConfigStore.new()
+	_tuner_meta = store.load_tuner()
+	_hotkey_key = int(_tuner_meta.get("hotkey_key", KEY_F1))
+	# Event-based scene watch: no per-frame polling. A scene bringing its
+	# environment (or any new root child — loading screens, UI layers) into
+	# the tree is the moment saved settings may need applying; a host freeing
+	# its environment or camera orphans the providers and needs a re-resolve.
+	get_tree().node_added.connect(_on_node_added)
+	get_tree().node_removed.connect(_on_node_removed)
+	_dbg("runtime ready: store=%s meta=%s" % [_grt_debug_path(), _tuner_meta])
+	# The boot scene is already in the tree by the time the autoload's _ready
+	# runs (Main::start adds it first), so no node_added event will fire for
+	# it: apply the saved config for it right here. Everything that arrives
+	# later — scene changes, rebuilt environments, spawned cameras — is
+	# covered by the hooks above.
+	_apply_for_scene(get_tree().current_scene, true)
 
 
-func _process(_delta: float) -> void:
-	if store == null:
+## Diagnostics, gated by GRT_DEBUG=1 in the environment.
+static func _dbg(message: String) -> void:
+	if OS.get_environment("GRT_DEBUG") == "1":
+		print("GRT DEBUG: " + message)
+
+
+func _grt_debug_path() -> String:
+	return store._path if store != null else "<no store>"
+
+
+## Cheap filter on every node addition: only a WorldEnvironment, a Camera3D
+## (the host spawning or switching its view — the AO effects must follow it),
+## or a direct child of the root (scene roots, loading screens, UI layers) can
+## change what the saved config applies to or which camera renders.
+func _on_node_added(node: Node) -> void:
+	if node is WorldEnvironment or node is Camera3D \
+			or node.get_parent() == get_tree().root:
+		_schedule_apply()
+
+
+## A host freeing its WorldEnvironment (rebuilding lighting, leaving a scene)
+## orphans the providers' cached environment: re-resolve as soon as the tree
+## settles, so the saved settings land on whatever environment is live now.
+func _on_node_removed(node: Node) -> void:
+	if node is WorldEnvironment or node is Camera3D:
+		_schedule_apply()
+
+
+func _schedule_apply() -> void:
+	if _apply_scheduled:
 		return
-	# Watch for the main scene (and later scene changes) arriving, then apply
-	# the saved config for it. Cheap pointer compare per frame.
+	_apply_scheduled = true
+	_run_scheduled_apply.call_deferred()
+
+
+func _run_scheduled_apply() -> void:
+	_apply_scheduled = false
 	var scene: Node = get_tree().current_scene
-	if scene != _last_scene:
-		_last_scene = scene
-		if scene != null:
-			_apply_for_scene(scene)
+	# While a session is open, only re-wire the providers: saved state
+	# must not be re-applied over the operator's live changes.
+	_apply_for_scene(scene, tuner == null)
+	# A boot can schedule this before Main::start assigns current_scene; the
+	# null-scene pass still applies the [global] config via a root scan, and
+	# this extra pass picks the scene section up as soon as the scene is known.
+	if scene == null and not _reapply_scheduled:
+		_reapply_scheduled = true
+		_run_reapply.call_deferred()
+
+
+func _run_reapply() -> void:
+	_reapply_scheduled = false
+	var scene: Node = get_tree().current_scene
+	if scene != null:
+		_apply_for_scene(scene, tuner == null)
+
+
+## The overlay hotkey: Ctrl+Alt+<key>, detected from unhandled key events (a
+## game consuming every key in _input can hide it — the combo is chosen to be
+## unlikely to be consumed). Toggles the tuner session.
+func _unhandled_input(event: InputEvent) -> void:
+	if store == null or not (event is InputEventKey):
+		return
+	var key := event as InputEventKey
+	if not key.pressed or key.echo:
+		return
+	if key.physical_keycode != _hotkey_key or not key.ctrl_pressed \
+			or not key.alt_pressed:
+		return
+	if GRTConfigStore.is_exported() and not meta_get("overlay_in_export", false):
+		return  # Shipping build with the overlay disabled: ignore the hotkey.
+	if tuner == null:
+		open_tuner()
+	else:
+		close_tuner()
+	get_viewport().set_input_as_handled()
 
 
 static func plugin_enabled() -> bool:
 	var enabled: PackedStringArray = ProjectSettings.get_setting(
 			"editor_plugins/enabled", PackedStringArray())
 	return enabled.has(PLUGIN_PATH)
+
+
+## Creates the tuner session. No-op while one is open, and in exported builds
+## while the overlay is disabled.
+func open_tuner() -> void:
+	if tuner != null or store == null:
+		return
+	if GRTConfigStore.is_exported() and not meta_get("overlay_in_export", false):
+		return
+	tuner = GRTTuner.new()
+	tuner.name = "GRTTuner"
+	tuner.runtime = self
+	add_child(tuner)
+	_dbg("tuner session opened")
+
+
+## Closes the tuner session. The session's _exit_tree restores the pause
+## state, mouse mode and the AO manager's camera.
+func close_tuner() -> void:
+	if tuner == null:
+		return
+	var session: GRTTuner = tuner
+	tuner = null
+	session.queue_free()
+	_dbg("tuner session closed")
+
+
+## Reads one overlay meta setting, falling back to the canonical default.
+func meta_get(key: String, default: Variant = null) -> Variant:
+	if _tuner_meta.has(key):
+		return _tuner_meta[key]
+	return META_DEFAULTS.get(key, default)
+
+
+## Writes one overlay meta setting (persisted immediately in the ini's
+## [global] "tuner" dict — meta settings are the overlay's own state and are
+## not gated by the persist toggle).
+func set_tuner_meta(key: String, value: Variant) -> void:
+	if store == null:
+		return
+	_tuner_meta[key] = value
+	if key == "hotkey_key":
+		_hotkey_key = int(value)
+	store.save_tuner(_tuner_meta)
+	tuner_meta_changed.emit(key)
 
 
 ## Returns the Environment to configure: a WorldEnvironment's resource if the
@@ -81,8 +237,8 @@ static func find_camera(root: Node) -> Camera3D:
 	return viewport.get_camera_3d() if viewport != null else null
 
 
-## The AO manager is shared: GRTConfig, the overlay and explicit API calls
-## all go through this one instance.
+## The AO manager is shared: the tuner session, the overlay and explicit API
+## calls all go through this one instance.
 func ensure_ao_manager(env: Environment, sun: Light3D, camera: Camera3D,
 		level_root: Node = null) -> GRTAOManager:
 	if ao == null:
@@ -113,23 +269,36 @@ func save_settings(section: String, ao_manager: GRTAOManager,
 	store.save()
 
 
-func _apply_for_scene(scene: Node) -> void:
-	var env: Environment = find_environment(scene)
+## Applies the saved config for `scene`. `scene` may be null when the apply
+## runs before Main::start has assigned the current scene: the scan then falls
+## back to the root window (the scene's WorldEnvironment and camera are under
+## it) and only the [global] section applies. When `allow_restore` is false (a
+## tuner session is open) the providers are still wired to the scene's
+## environment but saved state is not re-applied over the operator's live
+## changes. The restore itself is gated by the overlay's "load environment
+## settings at start" setting; reading the scene's existing SSAO (adoption)
+## always happens so the panel mirrors reality.
+func _apply_for_scene(scene: Node = null, allow_restore: bool = true) -> void:
+	var scan_root: Node = scene if scene != null else get_tree().root
+	var env: Environment = find_environment(scan_root)
 	if env == null:
+		_dbg("apply: no environment found for scene=%s" % scene)
 		return
-	var sun: DirectionalLight3D = find_sun(scene)
-	var options: GRTRenderOptions = ensure_render_options(scene.get_viewport(), env, sun)
-	# An active configurator owns the rendering camera: the AO compositor
-	# effects must live on its fly camera, not on whichever camera happens to
-	# be current when this applier runs (a game can switch cameras later).
-	var camera: Camera3D = find_camera(scene)
-	for node: Node in scene.get_tree().get_nodes_in_group("grt_config"):
-		var config := node as GRTConfig
-		if config != null and config.camera != null:
-			camera = config.camera
-			break
-	var manager: GRTAOManager = ensure_ao_manager(env, sun, camera,
-			scene_section_root(scene))
+	var sun: DirectionalLight3D = find_sun(scan_root)
+	var viewport: Viewport = scan_root.get_viewport()
+	var options: GRTRenderOptions = ensure_render_options(viewport, env, sun)
+	# While a session is open its fly camera owns the view; otherwise the
+	# game's current camera hosts the AO compositor effects.
+	var camera: Camera3D = find_camera(scan_root)
+	if tuner != null and tuner.camera != null:
+		camera = tuner.camera
+	var level_root: Node = scene if scene != null else scan_root
+	var manager: GRTAOManager = ensure_ao_manager(env, sun, camera, level_root)
+	var restore_on: bool = allow_restore and meta_get("apply_at_start", true)
+	_dbg("apply: scene=%s env=%s camera=%s session=%s restore=%s" % [scene, env,
+			camera, tuner != null, restore_on])
+	if not restore_on:
+		return
 	var section: String = GRTConfigStore.scene_section_for(scene)
 	# Global first, then the scene's section overrides per key.
 	var scopes: Array[String] = [GRTConfigStore.GLOBAL_SECTION]
@@ -142,9 +311,10 @@ func _apply_for_scene(scene: Node) -> void:
 		var ao_data: Dictionary = store.get_value(scope, "ao", {})
 		if not ao_data.is_empty():
 			manager.restore(ao_data)
+			_dbg("apply: restored ao mode=%s from [%s]" % [manager.get_mode(), scope])
 
 
-## The subtree the AO manager may modify for its scene toggles: the node the
-## GRTConfig belongs to (the scene root when instantiated from a scene file).
+## The subtree the AO manager may modify for its scene toggles: the current
+## scene root.
 static func scene_section_root(scene: Node) -> Node:
 	return scene

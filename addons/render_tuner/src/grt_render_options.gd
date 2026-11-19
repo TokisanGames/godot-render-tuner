@@ -30,7 +30,7 @@ var _quality_schema: Array = []
 ## Live state for the built-in effects' render cost (see set_quality).
 var _quality_state: Dictionary = {}
 ## True while restore() loads saved state, so a boot restore does not look
-## like a user edit to GRTConfig's save-on-change wiring.
+## like a user edit to the tuner session save-on-change wiring.
 var _restoring: bool = false
 ## Quality state is global renderer state with no getter, so seed it from
 ## ProjectSettings once. Later configure() calls only re-point the providers;

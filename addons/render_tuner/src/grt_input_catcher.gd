@@ -1,11 +1,11 @@
 class_name GRTInputCatcher
 extends Node
-## Root-level input shim for GRTConfig. The tuner's UI lives in a root
+## Root-level input shim for the tuner session. The tuner's UI lives in a root
 ## CanvasLayer so it draws above a game that renders through a SubViewport;
 ## this node rides alongside it because a node inside that SubViewport does
 ## not see events the root UI already consumed.
 ##
-## GRTConfig keeps this layer as the last root child, and _input propagates in
+## GRTTuner keeps this layer as the last root child, and _input propagates in
 ## reverse tree order, so this node's _input runs before the game's own
 ## _input handlers — a host UI commonly consumes the wheel (for map zoom, for
 ## example) and would otherwise starve both FOV and the panel.
@@ -13,15 +13,14 @@ extends Node
 ## It only consumes what the tuner actually uses: mouse look/wheel while the
 ## mouse is captured, the wheel over the tuner UI while the mouse is released
 ## (routed to sliders and the panel's scroll view — the game's _input handlers
-## would otherwise eat the event before the GUI stage could), and the tuner's
-## raw-key hotkeys. Everything else — including mouse buttons and wheel over
-## the game view — passes through untouched.
+## would otherwise eat the event before the GUI stage could), the tuner's
+## raw-key hotkeys, and key presses while a hotkey rebind is being captured.
+## Everything else — including mouse buttons and wheel over the game view —
+## passes through untouched.
 
-var config: GRTConfig
+var tuner: GRTTuner
 var camera: GRTFlyCamera
 var ui_layer: CanvasLayer
-## False when fly_camera is off: hotkeys still work, mouse look does not.
-var fly_enabled: bool = true
 
 ## Wheel scroll distance, matching Godot's default for a control.
 const WHEEL_STEP := 64.0
@@ -33,7 +32,12 @@ func _ready() -> void:
 
 func _input(event: InputEvent) -> void:
 	if event is InputEventKey:
-		if config != null and config.handle_key(event):
+		if tuner != null and tuner.hotkey_capture:
+			# Rebinding the overlay hotkey: the next key is the new binding.
+			tuner.capture_hotkey_key(event)
+			get_viewport().set_input_as_handled()
+			return
+		if tuner != null and tuner.handle_key(event):
 			get_viewport().set_input_as_handled()
 		return
 	if event is InputEventMouseButton and event.pressed \
@@ -42,7 +46,7 @@ func _input(event: InputEvent) -> void:
 		if Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 			# Flying: the wheel is FOV. Consumed here so the game's UI (which
 			# may also use it, e.g. minimap zoom) never sees it.
-			if fly_enabled and camera != null and is_instance_valid(camera) \
+			if camera != null and is_instance_valid(camera) \
 					and camera.handle_look_input(event):
 				get_viewport().set_input_as_handled()
 			return
@@ -51,7 +55,7 @@ func _input(event: InputEvent) -> void:
 		if _route_wheel(event):
 			get_viewport().set_input_as_handled()
 		return
-	if not fly_enabled or camera == null or not is_instance_valid(camera):
+	if camera == null or not is_instance_valid(camera):
 		return
 	if camera.handle_look_input(event):
 		get_viewport().set_input_as_handled()

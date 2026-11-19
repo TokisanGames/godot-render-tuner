@@ -23,6 +23,16 @@ var _scene_box: VBoxContainer
 var _light_box: VBoxContainer
 var _sun_azimuth: HSlider
 var _sun_elevation: HSlider
+## Branding row: title + the X close button.
+var _title_row: HBoxContainer
+var _title_label: Label
+var _close_button: Button
+## The tuner session this panel belongs to (set via setup_tuner()).
+var _tuner: GRTTuner
+var _hotkey_button: Button
+## Container the tuning sections are built into: `_box` itself, or the
+## content of the top-level "Settings" collapsible while it is being filled.
+var _sections_parent: VBoxContainer
 var _mode_group := ButtonGroup.new()
 var _mode_buttons: Dictionary = {}  # mode -> Button
 var _toggle_checks: Dictionary = {}  # "textures"/"lighting"/"sky" -> CheckButton
@@ -66,10 +76,27 @@ func _ready() -> void:
 	_box.add_theme_constant_override("separation", 6)
 	scroll.add_child(_box)
 
-	var title := Label.new()
-	title.text = "RenderTuner"
-	title.add_theme_font_size_override("font_size", 18)
-	_box.add_child(title)
+	# Title row: branding + close button (the button only works once
+	# setup_tuner() hands the panel its session).
+	_title_row = HBoxContainer.new()
+	_title_row.add_theme_constant_override("separation", 8)
+	_box.add_child(_title_row)
+	_title_label = Label.new()
+	_title_label.text = "Godot Render Tuner"
+	_title_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_title_row.add_child(_title_label)
+	_close_button = Button.new()
+	_close_button.text = "X"
+	_close_button.focus_mode = Control.FOCUS_NONE
+	_close_button.tooltip_text = "Close the tuner (Ctrl+Alt+F1)"
+	_close_button.pressed.connect(func() -> void:
+		if _tuner != null:
+			_tuner.request_close()
+	)
+	_title_row.add_child(_close_button)
+	_title_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_title_label.add_theme_font_size_override("font_size", 22)
+	_sections_parent = _box
 
 	_modes_grid = GridContainer.new()
 	_modes_grid.columns = 2
@@ -122,7 +149,102 @@ func setup(ao: GRTAOManager, camera: Camera3D, sun: DirectionalLight3D, render_o
 	_on_mode_changed(ao.get_mode())
 
 
-## Inserts an arbitrary control right under the title (used by GRTConfig for
+## Hands the panel its session: brands the title with the runtime version,
+## adds the X close target, the Tuner settings section (top of the panel) and
+## the keyboard-command footer. Called by GRTTuner right after setup().
+func setup_tuner(tuner: GRTTuner) -> void:
+	_tuner = tuner
+	_title_label.text = "Godot Render Tuner - " + _tuner.runtime.version
+	_close_button.visible = true
+	# The hotkey button follows meta changes (e.g. a programmatic rebind).
+	_tuner.runtime.tuner_meta_changed.connect(func(key: String) -> void:
+		if key == "hotkey_key":
+			refresh_hotkey_label()
+	)
+
+	var tuner_box := VBoxContainer.new()
+	# The session options live in their own collapsible "Settings" group at
+	# the top of the panel (collapsed by default).
+	_sections_parent = tuner_box
+	var settings_content: VBoxContainer = _collapsible("Settings", true)
+	_sections_parent = settings_content
+	var apply_check: CheckButton = _toggle_row(settings_content, "Load environment settings at start",
+		func() -> bool: return _tuner.runtime.meta_get("apply_at_start", true),
+		func(on: bool) -> void: _tuner.runtime.set_tuner_meta("apply_at_start", on))
+	apply_check.tooltip_text = "Off: grt_config.ini is not applied on boot or " \
+			+ "scene change. The scene's own environment is still read so the " \
+			+ "panel mirrors it."
+	var persist_check: CheckButton = _toggle_row(settings_content, "Persist settings",
+		func() -> bool: return _tuner.persist,
+		func(on: bool) -> void:
+			_tuner.persist = on
+			_tuner.runtime.set_tuner_meta("persist", on))
+	persist_check.tooltip_text = "When off, changes last only for this session " \
+			+ "(testing) and nothing is written to grt_config.ini."
+	var export_check: CheckButton = _toggle_row(settings_content, "Overlay in exported game",
+		func() -> bool: return _tuner.runtime.meta_get("overlay_in_export", false),
+		func(on: bool) -> void: _tuner.runtime.set_tuner_meta("overlay_in_export", on))
+	export_check.tooltip_text = "Allows the overlay hotkey to work in exported " \
+			+ "builds. Off by default for shipping."
+	_hotkey_button = Button.new()
+	_hotkey_button.focus_mode = Control.FOCUS_NONE
+	_hotkey_button.tooltip_text = "Click, then press any key: it becomes the " \
+			+ "overlay hotkey (with Ctrl+Alt). Esc cancels."
+	_hotkey_button.pressed.connect(func() -> void: _tuner.begin_hotkey_capture())
+	var hotkey_row := HBoxContainer.new()
+	hotkey_row.add_theme_constant_override("separation", 8)
+	var hotkey_label := Label.new()
+	hotkey_label.text = "Overlay hotkey"
+	hotkey_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	hotkey_row.add_child(hotkey_label)
+	_hotkey_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	hotkey_row.add_child(_hotkey_button)
+	settings_content.add_child(hotkey_row)
+	refresh_hotkey_label()
+	_sections_parent = _box
+	add_extra_control(tuner_box)
+
+	# Keyboard commands, at the bottom of the panel.
+	var keys := Label.new()
+	keys.text = ("(Ctrl+Alt+%s) close · (F9) panel · (F12) HUD · (R)eset pose · "
+			+ "(Tab) cycle modes · Esc mouse") % _hotkey_suffix()
+	keys.add_theme_font_size_override("font_size", 11)
+	keys.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	keys.modulate = Color(1.0, 1.0, 1.0, 0.65)
+	_box.add_child(keys)
+
+
+## The bound hotkey key (physical keycode int) from the runtime meta.
+func _hotkey_key() -> int:
+	return int(_tuner.runtime.meta_get("hotkey_key", KEY_F1))
+
+
+## "F1" — the part after Ctrl+Alt.
+func _hotkey_suffix() -> String:
+	var key: Key = _hotkey_key()
+	return OS.get_keycode_string(key)
+
+
+## Full combo label, e.g. "Ctrl+Alt+F1".
+func _hotkey_text() -> String:
+	return "Ctrl+Alt+" + _hotkey_suffix()
+
+
+## Updates the hotkey button's label from the stored binding.
+func refresh_hotkey_label() -> void:
+	if _hotkey_button != null:
+		_hotkey_button.text = _hotkey_text()
+
+
+## While capturing, the button asks for the new key instead of re-triggering.
+func set_hotkey_capturing(on: bool) -> void:
+	if _hotkey_button == null:
+		return
+	_hotkey_button.disabled = on
+	_hotkey_button.text = "Press a key… (Esc cancels)" if on else _hotkey_text()
+
+
+## Inserts an arbitrary control right under the title (used by the tuner for
 ## the save-scope selector, which sits above every section).
 func add_extra_control(control: Control) -> void:
 	_box.add_child(control)
@@ -131,20 +253,21 @@ func add_extra_control(control: Control) -> void:
 
 ## Adds a collapsible accordion section: a flat header button that toggles the
 ## content's visibility. Returns the content box to fill.
-func _collapsible(title: String) -> VBoxContainer:
+func _collapsible(title: String, collapsed: bool = false) -> VBoxContainer:
 	var header := Button.new()
 	header.focus_mode = Control.FOCUS_NONE
 	header.flat = true
 	header.alignment = HORIZONTAL_ALIGNMENT_LEFT
-	header.text = "▾ " + title
+	header.text = ("▸ " if collapsed else "▾ ") + title
 	var content := VBoxContainer.new()
+	content.visible = not collapsed
 	content.add_theme_constant_override("separation", 4)
 	header.pressed.connect(func() -> void:
 		content.visible = not content.visible
 		header.text = ("▾ " if content.visible else "▸ ") + title
 	)
-	_box.add_child(header)
-	_box.add_child(content)
+	_sections_parent.add_child(header)
+	_sections_parent.add_child(content)
 	return content
 
 
@@ -162,8 +285,8 @@ func _collapsible_pair(title: String) -> Array:
 		content.visible = not content.visible
 		header.text = ("▾ " if content.visible else "▸ ") + title
 	)
-	_box.add_child(header)
-	_box.add_child(content)
+	_sections_parent.add_child(header)
+	_sections_parent.add_child(content)
 	return [content, header]
 
 
@@ -180,7 +303,7 @@ func _heading(text: String) -> Label:
 func _add_separator() -> HSeparator:
 	var sep := HSeparator.new()
 	sep.modulate = Color(1.0, 1.0, 1.0, 0.35)
-	_box.add_child(sep)
+	_sections_parent.add_child(sep)
 	return sep
 
 
@@ -281,7 +404,10 @@ func _clear_children(node: Node) -> void:
 func _build_mode_buttons() -> void:
 	for mode: int in _ao.available_modes:
 		var button := Button.new()
-		button.text = _ao.get_mode_name(mode)
+		var position: int = _ao.available_modes.find(mode)
+		# Keys 1-4 select modes positionally; show that on the button.
+		button.text = _ao.get_mode_name(mode) if position > 3 \
+				else "(%d) %s" % [position + 1, _ao.get_mode_name(mode)]
 		button.toggle_mode = true
 		button.button_group = _mode_group
 		button.focus_mode = Control.FOCUS_NONE
@@ -459,13 +585,13 @@ func _update_ssao_section_visibility(mode: int) -> void:
 
 
 func _build_scene_toggles() -> void:
-	_toggle_checks["textures"] = _toggle_row(_scene_box, "Textures",
+	_toggle_checks["textures"] = _toggle_row(_scene_box, "(T)extures",
 		func() -> bool: return not _ao.is_textures_off(),
 		func(on: bool) -> void: _ao.set_textures_off(not on))
-	_toggle_checks["lighting"] = _toggle_row(_scene_box, "Lighting",
+	_toggle_checks["lighting"] = _toggle_row(_scene_box, "(L)ighting",
 		func() -> bool: return not _ao.is_lighting_off(),
 		func(on: bool) -> void: _ao.set_lighting_off(not on))
-	_toggle_checks["sky"] = _toggle_row(_scene_box, "Sky",
+	_toggle_checks["sky"] = _toggle_row(_scene_box, "S(k)y",
 		func() -> bool: return not _ao.is_sky_off(),
 		func(on: bool) -> void: _ao.set_sky_off(not on))
 
@@ -507,8 +633,8 @@ func _build_light_controls(parent: Container) -> void:
 	if _sun_azimuth != null or not is_instance_valid(_sun):
 		return
 	_sun_azimuth = HSlider.new()
-	_sun_azimuth.min_value = -90.0
-	_sun_azimuth.max_value = 90.0
+	_sun_azimuth.min_value = -180.0
+	_sun_azimuth.max_value = 180.0
 	_sun_azimuth.step = 1.0
 	_sun_azimuth.value = _sun.rotation_degrees.y
 	_sun_azimuth.custom_minimum_size = Vector2(120.0, 16.0)
@@ -516,7 +642,7 @@ func _build_light_controls(parent: Container) -> void:
 
 	_sun_elevation = HSlider.new()
 	_sun_elevation.min_value = 0.0
-	_sun_elevation.max_value = 90.0
+	_sun_elevation.max_value = 180.0
 	_sun_elevation.step = 1.0
 	_sun_elevation.value = -_sun.rotation_degrees.x
 	_sun_elevation.custom_minimum_size = Vector2(120.0, 16.0)
@@ -651,4 +777,4 @@ func _build_module_note() -> void:
 	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	note.add_theme_font_size_override("font_size", 11)
 	note.modulate = Color(1.0, 1.0, 1.0, 0.6)
-	_box.add_child(note)
+	_sections_parent.add_child(note)

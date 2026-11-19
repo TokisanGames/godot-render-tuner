@@ -1,71 +1,43 @@
-class_name GRTConfig
+class_name GRTTuner
 extends Node
-## Opt-in configurator for Godot Render Tuner. Add this node to a scene to
-## get the in-game settings panel, performance HUD and fly camera, and to put
-## the tree into configurator mode: the game is paused, the mouse starts
-## captured for flying, and hotkeys are handled here with raw keycodes — the
-## host project's InputMap is neither used nor modified, and F11 always
-## toggles fullscreen even if the game binds it to something else. F8 always
-## quits, while takeover is on.
+## The in-game tuner session, created on demand by the GRT autoload when the
+## operator presses the overlay hotkey (Ctrl+Alt+F1 by default, rebindable in
+## the overlay). There is no scene node to add: a host installs the plugin and
+## the autoload, and GRT consumes nothing until the session opens.
 ##
-## GRTConfig spawns its own GRTFlyCamera and makes it current. Cameras already
-## in the scene are never used or modified, so a game camera with a custom
-## script (a physical DOF rig, for example) cannot break the tuner. A plain
-## Camera3D is treated as a deliberate starting-pose marker; a scripted camera
-## (player rig, cutscene, physical DOF camera) is not. If a game marks its own
-## camera current after this node's _ready, GRT copies its pose once — unless
-## the user has already started flying — and then re-asserts its own camera.
+## Opening: pauses the tree, captures the mouse, spawns a GRTFlyCamera that
+## copies the currently active camera's transform and FOV, and builds the
+## settings panel, HUD and root-level input catcher in a CanvasLayer raised
+## above the game's UI. Closing (X button or the hotkey again) frees all of
+## that, restores the pre-open pause state and mouse mode, and hands the AO
+## manager's camera back to the game's current camera.
 ##
-## The panel and HUD live in a root CanvasLayer above the game's UI, so a game
-## that renders through a SubViewport (with its HUD in root CanvasLayers)
-## cannot cover the tuner or steal its clicks. A root-level input catcher
-## forwards mouse look, wheel FOV and the raw-key hotkeys before the game's
-## UI sees them.
-##
-## With takeover off the node stands down and the game runs exactly as if the
-## node were not in the scene: no pause, no mouse capture, no hotkeys, no UI,
-## no camera of our own. Saved grt_config.ini settings still apply — the AO
-## compositor effect attaches to the game's current camera and follows it, so
-## tuning done earlier keeps showing while the game runs.
-##
-## Without this node nothing is ever displayed: the GRT autoload still
-## applies grt_config.ini at startup, but no UI is created.
-##
-## Settings edited in the panel are saved to grt_config.ini in the selected
-## scope ([global] or the scene's own section) as they change.
+## The fly camera never shows the host's depth of field (it carries its own
+## copy of the camera attributes with both DOF directions forced off), and the
+## panel/HUD use Godot's built-in default theme so a host project theme cannot
+## restyle them. Hotkeys are raw physical keycodes — the host InputMap is
+## neither used nor modified, and quitting the game stays the host's job.
 
-## Plugin version
-@export_custom(PROPERTY_HINT_NONE, "", PROPERTY_USAGE_EDITOR | PROPERTY_USAGE_READ_ONLY)
-var version: String = "0.2.0"
-
+## Where the panel writes: all scenes (global) or overrides for this scene.
 enum Scope { GLOBAL, THIS_SCENE }
 
 ## Never put the tuner UI below this canvas layer. It is raised above the
 ## highest existing game CanvasLayer so the panel always gets input first.
 const UI_LAYER_MIN := 64
-## How long to wait for the game to make its own camera current before giving
-## up on adopting its pose.
-const POSE_CATCHUP_SECONDS := 8.0
 ## Re-scan CanvasLayers this often for one added above the tuner after startup.
 const UI_LAYER_RECHECK := 2.0
 
-## Pause the tree, capture the mouse for flying, bind the hotkeys, own the
-## camera and show the panel/HUD. This is the configurator mode. Turn OFF to
-## stand the node down: the game runs exactly as if the node were not in the
-## scene (no pause, no capture, no hotkeys, no UI, no camera of ours), while
-## saved grt_config.ini settings still apply to the game's own view.
-@export var takeover: bool = true
-## Let the spawned camera fly. Turn off to keep it still at its starting pose.
-@export var fly_camera: bool = true
-@export var show_panel: bool = true
-@export var show_hud: bool = true
-## AO mode set at startup when no saved config provides one. Disabled means
-## "leave the scene's existing environment alone"; an environment that already
-## has SSAO on is adopted as SSAO without changing its settings.
-@export var default_ao_mode: int = GRTAOManager.Mode.DISABLED
-## Save setting changes to grt_config.ini as they happen. Tools turn this
-## off to keep the project's ini untouched during verification runs.
-@export var persist: bool = true
+## The GRT autoload that owns this session. Set before the node enters the
+## tree; provides the shared providers and the ini store.
+var runtime: GRTRuntime
+## When false, panel changes stay session-only (testing): nothing is written
+## to grt_config.ini. Seeded from the overlay's meta setting at open; tools
+## may also set it directly without touching the stored meta.
+var persist: bool = true
+## When true, the next pressed key is captured as the new overlay hotkey
+## (Esc cancels). Driven by the panel's hotkey button, forwarded by the
+## input catcher.
+var hotkey_capture: bool = false
 
 ## Where the panel writes: all scenes (global) or overrides for this scene.
 var scope: int = Scope.GLOBAL
@@ -76,12 +48,18 @@ var camera: GRTFlyCamera
 var sun: DirectionalLight3D
 var environment: Environment
 ## The subtree the AO manager's textures-off visualization walks: the scene
-## root this node belongs to.
+## the session was opened over.
 var level_root: Node
 var panel: GRTPanel
 var hud: GRTOverlay
 var _mouse_captured: bool = false
 var _save_queued: bool = false
+## Host state captured at open and restored at close.
+var _was_paused: bool = false
+var _prev_mouse_mode: Input.MouseMode = Input.MOUSE_MODE_VISIBLE
+## The game's current camera at open. Restored at close: the fly camera took
+## "current" from it, so handing the view back is part of teardown.
+var _prev_camera: Camera3D
 ## The engine's built-in default theme, assigned to the panel and HUD roots.
 ## An empty Theme is not enough: theme lookups walk past themes that lack an
 ## item, so the game's project theme would still style everything. Assigning
@@ -93,72 +71,27 @@ var _input_catcher: GRTInputCatcher
 ## The camera attributes the fly camera's copy was made from, so a host that
 ## swaps its WorldEnvironment (and its attributes) gets re-synced.
 var _attrs_source: CameraAttributes
-## The camera that was active when this node woke up. A scripted one is game
-## logic (a cutscene rig, typically) and must not seed the fly camera.
-var _initial_camera: Camera3D
-var _pose_seeded: bool = false
-var _pose_catchup: float = POSE_CATCHUP_SECONDS
 var _ui_layer_recheck: float = UI_LAYER_RECHECK
-## The runtime autoload, resolved on first use. Falls back to a local
-## instance if the autoload is absent (e.g. the plugin was disabled): the
-## configurator keeps working with persistence, just without the startup
-## applier.
-var _grt: GRTRuntime
-
-
-## Typed accessor instead of the `GRT` global: --check-only doesn't register
-## autoload identifiers, and this covers a missing autoload gracefully.
-func _get_grt() -> GRTRuntime:
-	if _grt == null:
-		_grt = get_node_or_null("/root/GRT") as GRTRuntime
-	if _grt == null:
-		_grt = GRTRuntime.new()
-		_grt.name = "GRT"
-		add_child(_grt)
-	return _grt
 
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
-	for other: Node in get_tree().get_nodes_in_group("grt_config"):
-		if other != self:
-			push_warning("GRTConfig: another configurator is already active (%s), removing this one." % other.get_path())
-			queue_free()
-			return
-
-	if not takeover:
-		# Stand down: no pause, no mouse capture, no hotkeys, no UI and no
-		# camera of our own — the game runs untouched. Providers are still
-		# wired so saved settings apply to the game's own view; this node does
-		# not join the grt_config group, so an active configurator elsewhere
-		# is not confused by it.
-		_stand_down()
-		return
-	add_to_group("grt_config")
-
-	var grt: GRTRuntime = _get_grt()
-	level_root = _scene_root()
+	# Host state snapshot: closing restores exactly these, so a game that was
+	# already paused stays paused after the tuner goes away.
+	_was_paused = get_tree().paused
+	_prev_mouse_mode = Input.mouse_mode
+	_prev_camera = get_viewport().get_camera_3d()
+	level_root = get_tree().current_scene
 	environment = _resolve_environment()
 	sun = _resolve_sun()
-	# A plain Camera3D is a pose marker; a scripted one is game logic (player
-	# rig, cutscene, physical DOF camera) whose transform can be temporary.
-	var active: Camera3D = GRTRuntime.find_camera(level_root)
-	_initial_camera = active
-	var pose_source: Camera3D = active if _is_pose_marker(active) else null
-	camera = _spawn_camera(pose_source)
-	_pose_seeded = pose_source != null
-	ao_manager = grt.ensure_ao_manager(environment, sun, camera, level_root)
-	render_options = grt.ensure_render_options(get_viewport(), environment, sun)
+	persist = runtime.meta_get("persist", true)
+	# The fly camera starts where the game's view is right now: transform and
+	# FOV copied from whatever camera is current at open.
+	camera = _spawn_camera(get_viewport().get_camera_3d())
 	_wire_camera()
-
-	# Set the fallback AO mode before connecting the save signal, so a
-	# startup default doesn't write grt_config.ini. Disabled is the default and
-	# leaves an existing environment untouched; the manager adopts SSAO when
-	# the environment already has it enabled.
-	if ao_manager.get_mode() == GRTAOManager.Mode.DISABLED \
-			and ao_manager.available_modes.has(default_ao_mode) \
-			and default_ao_mode != GRTAOManager.Mode.DISABLED:
-		ao_manager.set_mode(default_ao_mode)
+	ao_manager = runtime.ensure_ao_manager(environment, sun, camera, level_root)
+	render_options = runtime.ensure_render_options(get_viewport(), environment,
+			sun)
 
 	_create_ui_layer()
 	_build_ui.call_deferred()
@@ -168,37 +101,33 @@ func _ready() -> void:
 	ao_manager.feature_state_changed.connect(_queue_save)
 	render_options.settings_changed.connect(_queue_save)
 
-	# Game code may add its UI or cameras after this node's _ready; re-check
-	# the layer priority and state once the tree settles.
+	# Re-check the layer priority and state once the tree settles.
 	_reconcile.call_deferred()
 
-	if takeover:
-		get_tree().paused = true
-		capture_mouse()
+	# The session opens in mouse-free mode so the operator can use the panel
+	# right away; clicking the game view recaptures it for flying.
+	get_tree().paused = true
 
 
 ## Keeps the tuner in control of the view and of the pause state. Host code
-## can undo both after this node's _ready: a game may spawn its own camera
+## can undo both while the session is open: a game may spawn its own camera
 ## and unpause the tree once loading finishes. Without this, the game's camera
 ## renders and the panel/AO compositor drive a camera that is not on screen.
 func _process(delta: float) -> void:
-	var effective: Camera3D = _effective_camera()
-	if takeover:
-		if not get_tree().paused:
-			get_tree().paused = true
-		# A host UI may make the mouse visible on motion; keep it captured
-		# while the user has not explicitly released it for panel interaction.
-		if _mouse_captured and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
-			Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
-		_maybe_adopt_game_camera(delta)
-		if effective != null and is_instance_valid(effective):
-			var viewport: Viewport = get_viewport()
-			if viewport != null and viewport.get_camera_3d() != effective:
-				effective.make_current()
-	# Both modes: re-point providers when the host swaps its scene contents or
-	# something else has taken the AO manager's camera.
+	if not get_tree().paused:
+		get_tree().paused = true
+	# A host UI may make the mouse visible on motion; keep it captured while
+	# the user has not explicitly released it for panel interaction.
+	if _mouse_captured and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
+		Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
+	if camera != null and is_instance_valid(camera):
+		var viewport: Viewport = get_viewport()
+		if viewport != null and viewport.get_camera_3d() != camera:
+			camera.make_current()
+	# Re-point providers when the host swaps its scene contents or something
+	# else has taken the AO manager's camera.
 	if (sun != null and not is_instance_valid(sun)) \
-			or (ao_manager != null and ao_manager._camera != effective):
+			or (ao_manager != null and ao_manager._camera != camera):
 		_refresh_scene_refs()
 	_ui_layer_recheck -= delta
 	if _ui_layer_recheck <= 0.0:
@@ -207,30 +136,53 @@ func _process(delta: float) -> void:
 		_refresh_ui_layer()
 
 
-## The camera the AO manager should drive: our fly camera in takeover (the
-## tuner owns the view), the game's current camera otherwise.
+## The camera the AO manager should drive: the session's fly camera.
 func _effective_camera() -> Camera3D:
-	if takeover and camera != null and is_instance_valid(camera):
-		return camera
-	var viewport: Viewport = get_viewport()
-	return viewport.get_camera_3d() if viewport != null else null
+	return camera if camera != null and is_instance_valid(camera) else null
 
 
-## Wires providers without taking anything over. Used when takeover is off:
-## the game keeps running while saved settings apply to its own view.
-func _stand_down() -> void:
-	level_root = _scene_root()
-	environment = _resolve_environment()
-	sun = _resolve_sun()
-	var grt: GRTRuntime = _get_grt()
-	ao_manager = grt.ensure_ao_manager(environment, sun, _effective_camera(),
-			level_root)
-	render_options = grt.ensure_render_options(get_viewport(), environment, sun)
-	if ao_manager.get_mode() == GRTAOManager.Mode.DISABLED \
-			and ao_manager.available_modes.has(default_ao_mode) \
-			and default_ao_mode != GRTAOManager.Mode.DISABLED:
-		ao_manager.set_mode(default_ao_mode)
-	_reconcile.call_deferred()
+## Tears the session down and restores the host state captured at open. Runs
+## from _exit_tree, so every removal path (hotkey close, X button, quit)
+## restores the game exactly once.
+func _exit_tree() -> void:
+	if get_tree().root.child_order_changed.is_connected(_on_root_order_changed):
+		get_tree().root.child_order_changed.disconnect(_on_root_order_changed)
+	if _ui_layer != null and is_instance_valid(_ui_layer):
+		_ui_layer.queue_free()
+	_ui_layer = null
+	panel = null
+	hud = null
+	_input_catcher = null
+	# Free the fly camera BEFORE resolving the hand-back: a queue_free would
+	# leave it current for one more frame and the manager would keep a camera
+	# that is about to die (its attached effect dying with it).
+	if camera != null and is_instance_valid(camera):
+		camera.get_parent().remove_child(camera)
+		camera.free()
+	camera = null
+	# Give the view back to the game's camera, then hand the AO manager over
+	# to it (the manager re-attaches its active effect to that camera).
+	if _prev_camera != null and is_instance_valid(_prev_camera):
+		_prev_camera.make_current()
+	var hand_back: Camera3D = get_viewport().get_camera_3d()
+	if ao_manager != null:
+		ao_manager.configure(environment, [sun] if sun != null else [],
+				level_root, hand_back)
+	get_tree().paused = _was_paused
+	Input.set_mouse_mode(_prev_mouse_mode)
+	_mouse_captured = false
+	# Flush a pending deferred save immediately, and retry any write that
+	# failed earlier (a locked file on close would otherwise lose the change:
+	# the store keeps its dirty state until a save succeeds).
+	if _save_queued:
+		_save()
+	elif runtime.store != null:
+		runtime.store.save()
+
+
+## The operator asked to close (X button). The runtime owns the lifecycle.
+func request_close() -> void:
+	runtime.close_tuner()
 
 
 ## Re-points the tuner at the scene's live environment, sun and root after a
@@ -240,21 +192,19 @@ func _refresh_scene_refs() -> bool:
 	if not is_inside_tree():
 		return false
 	if level_root == null or not is_instance_valid(level_root):
-		level_root = _scene_root()
+		level_root = get_tree().current_scene
 	var attrs_changed: bool = _sync_camera_attributes()
 	var new_environment: Environment = _resolve_environment()
 	var new_sun: DirectionalLight3D = _resolve_sun()
-	var effective: Camera3D = _effective_camera()
-	# The AO manager's camera must be the one actually rendering: ours in
-	# takeover, the game's current camera otherwise.
-	var camera_mine: bool = ao_manager == null or ao_manager._camera == effective
+	# The AO manager's camera must be ours while the session owns the view.
+	var camera_mine: bool = ao_manager == null or ao_manager._camera == camera
 	if new_environment == environment and new_sun == sun and camera_mine:
 		return attrs_changed
 	environment = new_environment
 	sun = new_sun
 	if ao_manager != null:
 		ao_manager.configure(environment, [sun] if sun != null else [],
-				level_root, effective)
+				level_root, camera)
 	if render_options != null:
 		render_options.configure(get_viewport(), environment, sun)
 	if panel != null:
@@ -336,9 +286,7 @@ func _find_world_attributes() -> CameraAttributes:
 func _reconcile() -> void:
 	_refresh_scene_refs()
 	_refresh_ui_layer()
-	if not takeover:
-		return
-	if takeover and not get_tree().paused:
+	if not get_tree().paused:
 		get_tree().paused = true
 	if camera != null and is_instance_valid(camera):
 		camera.make_current()
@@ -352,9 +300,9 @@ func _create_ui_layer() -> void:
 	_ui_layer = CanvasLayer.new()
 	_ui_layer.name = "GRTUI"
 	_ui_layer.process_mode = Node.PROCESS_MODE_ALWAYS
-	# The root can still be busy adding the scene's own children during _ready
-	# (add_child then fails with "Parent node is busy setting up children"),
-	# so queue the attachment and let _build_ui wait for it.
+	# The root can still be busy adding the scene's own children (add_child
+	# then fails with "Parent node is busy setting up children"), so queue the
+	# attachment and let _build_ui wait for it.
 	get_tree().root.add_child.call_deferred(_ui_layer)
 	# Hosts often add their UI to the root after startup, deferred. _input
 	# propagates in reverse tree order, so whichever root child is last sees
@@ -386,24 +334,22 @@ func _build_ui() -> void:
 		_default_theme = ThemeDB.get_default_theme()
 	else:
 		_default_theme = Theme.new()
-	if show_panel:
-		panel = GRTPanel.new()
-		panel.name = "GRTPanel"
-		panel.theme = _default_theme
-		_ui_layer.add_child(panel)
-		panel.setup(ao_manager, camera, sun, render_options)
-		panel.add_extra_control(_build_scope_selector())
-	if show_hud:
-		hud = GRTOverlay.new()
-		hud.name = "GRTOverlay"
-		hud.theme = _default_theme
-		_ui_layer.add_child(hud)
-		hud.setup(ao_manager, camera)
+	panel = GRTPanel.new()
+	panel.name = "GRTPanel"
+	panel.theme = _default_theme
+	_ui_layer.add_child(panel)
+	panel.setup(ao_manager, camera, sun, render_options)
+	panel.add_extra_control(_build_scope_selector())
+	panel.setup_tuner(self)
+	hud = GRTOverlay.new()
+	hud.name = "GRTOverlay"
+	hud.theme = _default_theme
+	_ui_layer.add_child(hud)
+	hud.setup(ao_manager, camera)
 	_input_catcher = GRTInputCatcher.new()
 	_input_catcher.name = "GRTInput"
-	_input_catcher.config = self
+	_input_catcher.tuner = self
 	_input_catcher.camera = camera
-	_input_catcher.fly_enabled = fly_camera
 	_input_catcher.ui_layer = _ui_layer
 	_ui_layer.add_child(_input_catcher)
 
@@ -430,42 +376,27 @@ func _refresh_ui_layer() -> void:
 	_ui_layer.layer = maxi(UI_LAYER_MIN, top + 1)
 
 
-func _exit_tree() -> void:
-	if get_tree().root.child_order_changed.is_connected(_on_root_order_changed):
-		get_tree().root.child_order_changed.disconnect(_on_root_order_changed)
-	if _ui_layer != null and is_instance_valid(_ui_layer):
-		_ui_layer.queue_free()
-	_ui_layer = null
-
-
-## A plain Camera3D is a deliberate pose marker. A scripted camera is game
-## logic — a player rig, a cutscene camera, a physical DOF rig — and its pose
-## may be temporary (cutscene rigs move around).
-func _is_pose_marker(cam: Camera3D) -> bool:
-	return cam != null and cam.get_script() == null
-
-
-## Adopts the pose of a camera the game makes current shortly after startup
-## (typically the player camera a host spawns while loading). The camera
-## active at _ready is skipped so a cutscene rig cannot seed the fly camera.
-## Stops once the user flies or the catch-up window expires.
-func _maybe_adopt_game_camera(delta: float) -> void:
-	if _pose_seeded or _pose_catchup <= 0.0 or camera == null \
-			or not is_instance_valid(camera):
-		return
-	_pose_catchup -= delta
-	var viewport: Viewport = get_viewport()
-	if viewport == null:
-		return
-	var active: Camera3D = viewport.get_camera_3d()
-	if active == null or active == camera or active == _initial_camera \
-			or not is_instance_valid(active):
-		return
-	if camera.has_moved_from_home():
-		_pose_catchup = 0.0
-		return
-	_copy_camera_pose(camera, active)
-	_pose_seeded = true
+## Spawns the session's fly camera. The scene's active camera is only read for
+## a starting pose, never reparented or reconfigured: that keeps cameras with
+## custom scripts out of GRT's type assumptions.
+func _spawn_camera(from: Camera3D = null) -> GRTFlyCamera:
+	var fly := GRTFlyCamera.new()
+	fly.name = "GRTFlyCamera"
+	# Parent to the session: it lives exactly as long as the tuner and is
+	# never a game camera.
+	add_child(fly)
+	if from != null:
+		_copy_camera_pose(fly, from)
+	else:
+		fly.position = Vector3(0.0, 1.8, 5.0)
+		fly.look_at(Vector3(0.0, 1.0, 0.0))
+		fly.sync_orientation()
+		fly.save_home_pose()
+	fly.make_current()
+	# Host code may reassign the current camera right after; re-assert once
+	# the tree settles.
+	fly.call_deferred("make_current")
+	return fly
 
 
 func _copy_camera_pose(target: GRTFlyCamera, from: Camera3D) -> void:
@@ -478,56 +409,20 @@ func _copy_camera_pose(target: GRTFlyCamera, from: Camera3D) -> void:
 	target.save_home_pose()
 
 
-## Returns the scene root to use as the AO manager's level root: the node's
-## owner when instantiated from a scene file, else the current scene.
-func _scene_root() -> Node:
-	if owner != null:
-		return owner
-	return get_tree().current_scene
-
-
-## Spawn the configurator's own camera. The scene's active camera is only read
-## for a starting pose, never reparented or reconfigured: that keeps cameras
-## with custom scripts out of GRT's type assumptions.
-func _spawn_camera(from: Camera3D = null) -> GRTFlyCamera:
-	var fly := GRTFlyCamera.new()
-	fly.name = "GRTFlyCamera"
-	# A child's _ready runs while its scene root is still setting up children,
-	# so add_child(level_root) would fail here. Parent to the configurator: it
-	# is already in the same scene, lives exactly as long as the tuner, and is
-	# never a game camera.
-	add_child(fly)
-	if from != null:
-		_copy_camera_pose(fly, from)
-	else:
-		fly.position = Vector3(0.0, 1.8, 5.0)
-		fly.look_at(Vector3(0.0, 1.0, 0.0))
-		fly.sync_orientation()
-		fly.save_home_pose()
-	fly.make_current()
-	# The scene root's own _ready runs after this node's, and game code may
-	# assign a camera there. Re-assert once the tree settles.
-	fly.call_deferred("make_current")
-	return fly
-
-
 func _wire_camera() -> void:
 	if camera == null:
 		return
-	var fly := camera as GRTFlyCamera
-	if fly == null:
-		return
-	# GRTConfig is PROCESS_MODE_ALWAYS so the camera can fly while the game is
-	# paused; this also covers the default (non-takeover) case.
-	fly.process_mode = Node.PROCESS_MODE_ALWAYS
-	fly.set_physics_process(fly_camera)
+	# The session is PROCESS_MODE_ALWAYS so the camera can fly while the game
+	# is paused.
+	camera.process_mode = Node.PROCESS_MODE_ALWAYS
+	camera.set_physics_process(true)
 	# The root input catcher normally consumes mouse look and the wheel before
-	# the game's UI sees it. The camera's own handler stays on as a fallback
-	# for a configurator whose catcher could not be created; a handled event
-	# never reaches _unhandled_input, so the look is not applied twice.
-	fly.set_process_unhandled_input(fly_camera)
-	fly.sync_orientation()
-	fly.save_home_pose()
+	# the game's UI sees it. The camera's own handler stays on as a fallback;
+	# a handled event never reaches _unhandled_input, so the look is not
+	# applied twice.
+	camera.set_process_unhandled_input(true)
+	camera.sync_orientation()
+	camera.save_home_pose()
 	_sync_camera_attributes()
 
 
@@ -552,16 +447,9 @@ func _build_scope_selector() -> HBoxContainer:
 
 ## Raw-key hotkeys, shared by the root input catcher (which runs before the
 ## game's UI) and the fallback _unhandled_input. Returns true when consumed.
-## All hotkeys — including the F8 quit — belong to takeover mode only.
 func handle_key(event: InputEvent) -> bool:
 	if not (event is InputEventKey) or not event.pressed or event.echo:
 		return false
-	if not takeover:
-		return false  # Not ours: the game gets every key.
-	# F8 quits while the configurator owns the game.
-	if event.physical_keycode == KEY_F8:
-		get_tree().quit()
-		return true
 	match event.physical_keycode:
 		KEY_F11:
 			_toggle_fullscreen()
@@ -601,14 +489,14 @@ func handle_key(event: InputEvent) -> bool:
 
 func _unhandled_input(event: InputEvent) -> void:
 	# Keys are normally consumed by the root input catcher; this is the
-	# fallback for a configurator whose catcher could not be created.
+	# fallback for a session whose catcher could not be created.
 	if event is InputEventKey:
 		if handle_key(event):
 			get_viewport().set_input_as_handled()
 		return
 	# Mouse buttons stay out of _input so clicks on the panel reach its GUI
 	# controls. Clicking the 3D view while the mouse is released recaptures it.
-	if not takeover or not (event is InputEventMouseButton) or not event.pressed:
+	if not (event is InputEventMouseButton) or not event.pressed:
 		return
 	if event.button_index == MOUSE_BUTTON_RIGHT and _mouse_captured:
 		release_mouse()
@@ -617,6 +505,25 @@ func _unhandled_input(event: InputEvent) -> void:
 			MOUSE_BUTTON_RIGHT, MOUSE_BUTTON_MIDDLE]:
 		capture_mouse()
 		get_viewport().set_input_as_handled()
+
+
+## Starts hotkey rebinding: the next pressed key becomes the overlay hotkey
+## (Esc cancels). The input catcher forwards the key event here.
+func begin_hotkey_capture() -> void:
+	hotkey_capture = true
+	if panel != null:
+		panel.set_hotkey_capturing(true)
+
+
+func capture_hotkey_key(event: InputEventKey) -> void:
+	hotkey_capture = false
+	if panel != null:
+		panel.set_hotkey_capturing(false)
+	if event.physical_keycode == KEY_ESCAPE:
+		return  # Cancel without changing the binding.
+	runtime.set_tuner_meta("hotkey_key", event.physical_keycode)
+	if panel != null:
+		panel.refresh_hotkey_label()
 
 
 func capture_mouse() -> void:
@@ -637,14 +544,6 @@ func _toggle_fullscreen() -> void:
 		win.mode = Window.MODE_FULLSCREEN
 
 
-func _notification(what: int) -> void:
-	# Flush a pending deferred save immediately: on quit the deferred call
-	# would never run, losing the last frame's tweaks.
-	if what == NOTIFICATION_WM_CLOSE_REQUEST or what == NOTIFICATION_EXIT_TREE:
-		if _save_queued:
-			_save()
-
-
 ## Batches a burst of setting changes into one ini write per frame. (Default
 ## arg so it can hang on signals with and without a mode parameter.)
 func _queue_save(_mode: int = 0) -> void:
@@ -658,10 +557,9 @@ func _save() -> void:
 	_save_queued = false
 	if not persist or ao_manager == null or render_options == null:
 		return
-	var grt: GRTRuntime = _get_grt()
-	if grt.store == null:
+	if runtime.store == null:
 		return
-	var section := GRTConfigStore.GLOBAL_SECTION
+	var section: String = GRTConfigStore.GLOBAL_SECTION
 	if scope == Scope.THIS_SCENE:
 		section = GRTConfigStore.scene_section_for(get_tree().current_scene)
-	grt.save_settings(section, ao_manager, render_options)
+	runtime.save_settings(section, ao_manager, render_options)
