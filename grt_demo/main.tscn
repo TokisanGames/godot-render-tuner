@@ -1,6 +1,6 @@
 [gd_scene format=3 uid="uid://d0o8omcud6i0x"]
 
-[ext_resource type="Script" uid="uid://d1bxpuhpj4weg" path="res://addons/render_tuner/src/grt_config.gd" id="2_config"]
+[ext_resource type="Script" uid="uid://cof045pbfk5cc" path="res://grt_demo/main.gd" id="2_demo"]
 [ext_resource type="PackedScene" uid="uid://cf8qpxkf57kdb" path="res://grt_demo/assets/stress_corner.tscn" id="4_o6na8"]
 [ext_resource type="PackedScene" uid="uid://cgjfrlaoqq8oh" path="res://grt_demo/assets/sponza/Sponza.gltf" id="4_sponza"]
 [ext_resource type="Shader" uid="uid://5yvr7l8gl7ue" path="res://addons/render_tuner/extras/materials/ao_demo_material.gdshader" id="5_shader"]
@@ -36,6 +36,7 @@ material = SubResource("ground_mat")
 size = Vector2(160, 160)
 
 [node name="Main" type="Node3D" unique_id=2048484767]
+script = ExtResource("2_demo")
 
 [node name="WorldEnvironment" type="WorldEnvironment" parent="." unique_id=391812204]
 environment = SubResource("env")
@@ -78,6 +79,3 @@ transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 9, 0, 21)
 
 [node name="StartPose" type="Camera3D" parent="." unique_id=1113912865]
 transform = Transform3D(0, 0, -1, 0, 1, 0, 1, 0, 0, 0, 1.7, 0)
-
-[node name="GRTConfig" type="Node" parent="." unique_id=598460041]
-script = ExtResource("2_config")
