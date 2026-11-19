@@ -1,6 +1,6 @@
 [gd_scene format=3 uid="uid://d0o8omcud6i0x"]
 
-[ext_resource type="Script" uid="uid://d1bxpuhpj4weg" path="res://addons/render_tuner/runtime/grt_config.gd" id="2_config"]
+[ext_resource type="Script" uid="uid://d1bxpuhpj4weg" path="res://addons/render_tuner/src/grt_config.gd" id="2_config"]
 [ext_resource type="PackedScene" uid="uid://cf8qpxkf57kdb" path="res://grt_demo/assets/stress_corner.tscn" id="4_o6na8"]
 [ext_resource type="PackedScene" uid="uid://cgjfrlaoqq8oh" path="res://grt_demo/assets/sponza/Sponza.gltf" id="4_sponza"]
 [ext_resource type="Shader" uid="uid://5yvr7l8gl7ue" path="res://addons/render_tuner/extras/materials/ao_demo_material.gdshader" id="5_shader"]

@@ -34,6 +34,10 @@ extends Node
 ## Settings edited in the panel are saved to grt_config.ini in the selected
 ## scope ([global] or the scene's own section) as they change.
 
+## Plugin version
+@export_custom(PROPERTY_HINT_NONE, "", PROPERTY_USAGE_EDITOR | PROPERTY_USAGE_READ_ONLY)
+var version: String = "0.2.0"
+
 enum Scope { GLOBAL, THIS_SCENE }
 
 ## Never put the tuner UI below this canvas layer. It is raised above the

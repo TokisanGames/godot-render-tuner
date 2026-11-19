@@ -21,7 +21,7 @@ config/icon="res://icon.svg"
 
 [autoload]
 
-GRT="*res://addons/render_tuner/runtime/grt_runtime.gd"
+GRT="*res://addons/render_tuner/src/grt_runtime.gd"
 
 [debug]
 

@@ -20,7 +20,7 @@ extends EditorPlugin
 const AUTOLOAD_NAME := "GRT"
 ## The leading "*" marks the autoload as an enabled singleton in
 ## project.godot (what the editor's UI writes).
-const AUTOLOAD_VALUE := "*res://addons/render_tuner/runtime/grt_runtime.gd"
+const AUTOLOAD_VALUE := "*res://addons/render_tuner/src/grt_runtime.gd"
 ## Shared 1x1 white default texture for both modules' shader globals.
 const WHITE_TEXTURE := "res://addons/render_tuner/shared/white.png"
 const SHADER_GLOBALS := {
