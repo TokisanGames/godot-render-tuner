@@ -45,6 +45,16 @@ const SSAO_SCHEMA := [
 var available_modes: Array[int] = [Mode.DISABLED, Mode.SSAO]
 
 var _mode: int = Mode.DISABLED
+## The environment adoption() last read. A host that swaps its environment at
+## startup (some hosts rebuild their WorldEnvironment while booting) is
+## re-read once the new resource appears, as long as the user has not
+## configured anything yet.
+var _adopted_env: Environment
+## True once a saved grt_config.ini has been restored: saved config always
+## wins over whatever the host environment happens to contain.
+var _config_loaded := false
+## True once the user changes a mode or setting: stop mirroring the host.
+var _user_modified := false
 ## True while restore() loads the saved state: boot must not look like a user
 ## edit, or GRTConfig would rewrite grt_config.ini and replace a saved mode
 ## whose optional module is currently deleted with the fallback mode.
@@ -81,6 +91,14 @@ func _ready() -> void:
 
 
 func configure(env: Environment, lights: Array, level_root: Node, camera: Camera3D) -> void:
+	# Detect a re-point: a host that swaps its WorldEnvironment/level (boot
+	# code may free the scene's environment node and add a replacement) must
+	# not lose the active mode, and must not be re-adopted after the user tuned.
+	var env_changed := _env != null and env != _env
+	var root_changed := _level_root != null and level_root != _level_root
+	# A freed camera (freed with a previous scene) also counts as changed.
+	var cam_changed := _camera != null \
+			and (not is_instance_valid(_camera) or camera != _camera)
 	_env = env
 	_level_root = level_root
 	_camera = camera
@@ -88,6 +106,53 @@ func configure(env: Environment, lights: Array, level_root: Node, camera: Camera
 	_white_material = StandardMaterial3D.new()
 	_white_material.albedo_color = Color(0.9, 0.9, 0.9)
 	_white_material.roughness = 0.9
+	# Read the scene's existing AO state before any saved config is restored. A
+	# host game that already has SSAO on keeps its mode and values instead of
+	# GRT forcing its own defaults onto the environment. A host may also swap
+	# its environment shortly after startup, so re-read while nothing has been
+	# restored or edited yet.
+	if env != _adopted_env and not _config_loaded and not _user_modified:
+		_adopt_environment_ssao()
+	if env_changed:
+		if _sky_off:
+			# Re-capture the replacement's sky state, then black it again.
+			_sky_saved = {}
+			_sky_off = false
+			set_sky_off(true)
+		# Replay the active mode onto the replacement environment (only once
+		# the user or a saved config actually chose it).
+		if _config_loaded or _user_modified:
+			match _mode:
+				Mode.SSAO:
+					_apply_ssao_settings()
+				_:
+					if _env != null:
+						_env.ssao_enabled = false
+	if cam_changed and _modules.has(_mode):
+		# Re-attach the active module to the live camera. This is what makes a
+		# saved module mode actually visible again after a scene change: the
+		# effect used to stay attached to the previous scene's camera (or die
+		# with it) while the panel kept reporting the mode as selected.
+		_activate_module(_mode)
+	if _lighting_saved.is_empty() or root_changed:
+		_apply_lighting_state()
+	if root_changed and _textures_off:
+		# New level: re-white its meshes (the old overrides died with them).
+		_textures_saved = {}
+		_textures_off = false
+		set_textures_off(true)
+
+
+func _adopt_environment_ssao() -> void:
+	_adopted_env = _env
+	if _env == null:
+		return
+	for entry: Dictionary in SSAO_SCHEMA:
+		var key: String = entry["key"]
+		var value: Variant = _env.get("ssao_" + key)
+		if value != null:
+			_settings[Mode.SSAO][key] = value
+	_mode = Mode.SSAO if bool(_env.get("ssao_enabled")) else Mode.DISABLED
 
 
 # --- Mode management -------------------------------------------------------
@@ -129,20 +194,26 @@ func set_mode(mode: int) -> void:
 	if mode == _mode:
 		return
 	_mode = mode
-
-	# Deactivate any module effects that are not the new mode (future proofing).
-	for other: int in _modules:
-		if other != mode and _modules[other].has_method("set_active"):
-			_modules[other].set_active(false)
+	if not _restoring:
+		_user_modified = true
 
 	match mode:
 		Mode.DISABLED:
-			_env.ssao_enabled = false
+			if _env != null:
+				_env.ssao_enabled = false
 		Mode.SSAO:
 			_apply_ssao_settings()
 		_:
-			_env.ssao_enabled = false
+			if _env != null:
+				_env.ssao_enabled = false
 			_activate_module(mode)
+
+	# Deactivate and detach any module effects that are not the new mode
+	# (future proofing): an effect left in the compositor's array stays there
+	# even while inactive.
+	for other: int in _modules:
+		if other != mode:
+			_detach_module(other)
 
 	if not _restoring:
 		mode_changed.emit(mode)
@@ -163,6 +234,24 @@ func _activate_module(mode: int) -> void:
 			compositor.compositor_effects = effects
 	_apply_module_settings(mode)
 	module.set_active(true)
+
+
+## Detaches a module effect from the camera's Compositor and deactivates it,
+## so a switched-away mode leaves nothing behind in the compositor array.
+func _detach_module(mode: int) -> void:
+	var module = _modules.get(mode)
+	if module == null:
+		return
+	if _camera != null and is_instance_valid(_camera) \
+			and _camera.compositor != null:
+		var compositor: Compositor = _camera.compositor
+		var effects: Array[CompositorEffect] = compositor.compositor_effects
+		var index := effects.find(module)
+		if index >= 0:
+			effects.remove_at(index)
+			compositor.compositor_effects = effects
+	if module.has_method("set_active"):
+		module.set_active(false)
 
 
 func _ensure_compositor() -> Compositor:
@@ -215,6 +304,8 @@ func apply_setting(mode: int, key: String, value: Variant) -> void:
 	if not _settings.has(mode):
 		_settings[mode] = {}
 	_settings[mode][key] = value
+	if not _restoring:
+		_user_modified = true
 	if mode == _mode:
 		_apply_setting_live(mode, key, value)
 
@@ -222,7 +313,8 @@ func apply_setting(mode: int, key: String, value: Variant) -> void:
 func _apply_setting_live(mode: int, key: String, value: Variant) -> void:
 	match mode:
 		Mode.SSAO:
-			_env.set("ssao_" + key, value)
+			if _env != null:
+				_env.set("ssao_" + key, value)
 		_:
 			var module = _modules.get(mode)
 			if module != null and module.has_method("apply_setting"):
@@ -232,6 +324,8 @@ func _apply_setting_live(mode: int, key: String, value: Variant) -> void:
 
 
 func _apply_ssao_settings() -> void:
+	if _env == null:
+		return
 	_env.ssao_enabled = true
 	for key: String in _settings[Mode.SSAO]:
 		_env.set("ssao_" + key, _settings[Mode.SSAO][key])
@@ -262,6 +356,7 @@ func serialize() -> Dictionary:
 ## running); a saved mode is only activated if it is available.
 func restore(data: Dictionary) -> void:
 	_restoring = true
+	_config_loaded = true
 	var modes: Dictionary = data.get("settings", {})
 	for mode_key: String in modes:
 		var mode := int(mode_key)
@@ -295,7 +390,7 @@ func set_textures_off(off: bool) -> void:
 	_textures_off = off
 	for node in _level_root.find_children("*", "MeshInstance3D", true, false):
 		var mi := node as MeshInstance3D
-		if mi.mesh == null:
+		if mi == null or not is_instance_valid(mi) or mi.mesh == null:
 			continue
 		if not _textures_saved.has(mi):
 			var saved: Array = []
@@ -323,12 +418,21 @@ func set_lighting_off(off: bool) -> void:
 	if off == _lighting_off:
 		return
 	_lighting_off = off
-	for light in _lights:
-		if not _lighting_saved.has(light):
-			_lighting_saved[light] = light.light_energy
-		light.light_energy = 0.0 if off else _lighting_saved[light]
+	_apply_lighting_state()
 	if not _restoring:
 		feature_state_changed.emit()
+
+
+## Saves each light's energy (once) and applies the current toggle state.
+## Called from the toggle and from configure() after a light re-point, so a
+## replacement sun is zeroed or restored like the original was.
+func _apply_lighting_state() -> void:
+	for light in _lights:
+		if not is_instance_valid(light):
+			continue
+		if not _lighting_saved.has(light):
+			_lighting_saved[light] = light.light_energy
+		light.light_energy = 0.0 if _lighting_off else _lighting_saved[light]
 
 
 func toggle_lighting() -> void:
