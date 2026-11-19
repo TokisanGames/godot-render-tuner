@@ -25,8 +25,10 @@ const QUALITY_PRESETS: Array[Vector2i] = [Vector2i(1, 2), Vector2i(2, 2), Vector
 const SHADERS := ["prefilter_depths", "depth_mip", "main", "denoise", "apply"]
 const GLOBAL_TEXTURE := &"xe_gtao_texture"
 
-## How the occlusion reaches the image; see the class description.
-@export var apply_mode := ApplyMode.MATERIALS:
+## How the occlusion reaches the image; see the class description. Multiply is
+## the default because it works with any material, StandardMaterial3D
+## included; Materials only affects shaders that read the published texture.
+@export var apply_mode := ApplyMode.MULTIPLY:
 	set(value):
 		apply_mode = value
 		_configure_callback()
