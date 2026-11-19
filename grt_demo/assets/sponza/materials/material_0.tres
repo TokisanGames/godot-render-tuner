@@ -1,0 +1,30 @@
+[gd_resource type="ShaderMaterial" format=3 uid="uid://cuhki1a6dqvfv"]
+
+[ext_resource type="Shader" uid="uid://wleok716ivwj" path="res://grt_demo/assets/sponza/materials/transparency.gdshader" id="1_o7nj5"]
+[ext_resource type="Texture2D" uid="uid://cgbeccaimrcvo" path="res://grt_demo/assets/sponza/textures/5061699253647017043.png" id="1_r57hb"]
+[ext_resource type="Texture2D" uid="uid://ciehrv1lhomca" path="res://grt_demo/assets/sponza/textures/11872827283454512094.jpg" id="2_o7nj5"]
+[ext_resource type="Texture2D" uid="uid://v3n63pvdtgdg" path="res://grt_demo/assets/sponza/textures/8773302468495022225.jpg" id="3_puxcg"]
+
+[resource]
+resource_name = "material_0"
+render_priority = 0
+shader = ExtResource("1_o7nj5")
+shader_parameter/albedo = Color(0.7905897, 0.7905897, 0.7905897, 1)
+shader_parameter/texture_albedo = ExtResource("1_r57hb")
+shader_parameter/alpha_scissor_threshold = 0.5
+shader_parameter/alpha_antialiasing_edge = 0.3
+shader_parameter/albedo_texture_size = Vector2i(1024, 1024)
+shader_parameter/roughness = 1.0
+shader_parameter/texture_metallic = ExtResource("2_o7nj5")
+shader_parameter/metallic_texture_channel = Vector4(0, 0, 1, 0)
+shader_parameter/texture_roughness = ExtResource("2_o7nj5")
+shader_parameter/specular = 0.5
+shader_parameter/metallic = 1.0
+shader_parameter/texture_normal = ExtResource("3_puxcg")
+shader_parameter/normal_scale = 1.0
+shader_parameter/backlight = Color(1, 1, 1, 1)
+shader_parameter/ao_light_affect = 1.0
+shader_parameter/uv1_scale = Vector3(1, 1, 1)
+shader_parameter/uv1_offset = Vector3(0, 0, 0)
+shader_parameter/uv2_scale = Vector3(1, 1, 1)
+shader_parameter/uv2_offset = Vector3(0, 0, 0)

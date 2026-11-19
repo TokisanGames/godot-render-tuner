@@ -1,0 +1,173 @@
+[remap]
+
+importer="scene"
+importer_version=1
+type="PackedScene"
+uid="uid://cgjfrlaoqq8oh"
+path="res://.godot/imported/Sponza.gltf-c9fa5e5ede0ad92971e3fa6c71034308.scn"
+
+[deps]
+
+source_file="res://grt_demo/assets/sponza/Sponza.gltf"
+dest_files=["res://.godot/imported/Sponza.gltf-c9fa5e5ede0ad92971e3fa6c71034308.scn"]
+
+[params]
+
+nodes/root_type=""
+nodes/root_name=""
+nodes/root_script=null
+mesh_library/use_node_names_as_mesh_names=false
+array_mesh/deduplicate_surfaces=true
+nodes/apply_root_scale=true
+nodes/root_scale=1.0
+nodes/import_as_skeleton_bones=false
+nodes/use_name_suffixes=true
+nodes/use_node_type_suffixes=true
+meshes/ensure_tangents=true
+meshes/generate_lods=true
+meshes/create_shadow_meshes=true
+meshes/light_baking=1
+meshes/lightmap_texel_size=0.2
+meshes/force_disable_compression=false
+skins/use_named_skins=true
+animation/import=true
+animation/fps=30
+animation/trimming=false
+animation/remove_immutable_tracks=true
+animation/import_rest_as_RESET=false
+import_script/path=""
+materials/extract=0
+materials/extract_format=0
+materials/extract_path=""
+_subresources={
+"materials": {
+"material_0": {
+"use_external/enabled": true,
+"use_external/fallback_path": "res://grt_demo/assets/sponza/materials/material_0.tres",
+"use_external/path": "uid://cuhki1a6dqvfv"
+},
+"material_1": {
+"use_external/enabled": true,
+"use_external/fallback_path": "res://grt_demo/assets/sponza/materials/material_1.tres",
+"use_external/path": "res://grt_demo/assets/sponza/materials/material_1.tres"
+},
+"material_10": {
+"use_external/enabled": true,
+"use_external/fallback_path": "res://grt_demo/assets/sponza/materials/material_10.tres",
+"use_external/path": "res://grt_demo/assets/sponza/materials/material_10.tres"
+},
+"material_11": {
+"use_external/enabled": true,
+"use_external/fallback_path": "res://grt_demo/assets/sponza/materials/material_11.tres",
+"use_external/path": "res://grt_demo/assets/sponza/materials/material_11.tres"
+},
+"material_12": {
+"use_external/enabled": true,
+"use_external/fallback_path": "res://grt_demo/assets/sponza/materials/material_12.tres",
+"use_external/path": "res://grt_demo/assets/sponza/materials/material_12.tres"
+},
+"material_13": {
+"use_external/enabled": true,
+"use_external/fallback_path": "res://grt_demo/assets/sponza/materials/material_13.tres",
+"use_external/path": "res://grt_demo/assets/sponza/materials/material_13.tres"
+},
+"material_14": {
+"use_external/enabled": true,
+"use_external/fallback_path": "res://grt_demo/assets/sponza/materials/material_14.tres",
+"use_external/path": "res://grt_demo/assets/sponza/materials/material_14.tres"
+},
+"material_15": {
+"use_external/enabled": true,
+"use_external/fallback_path": "res://grt_demo/assets/sponza/materials/material_15.tres",
+"use_external/path": "res://grt_demo/assets/sponza/materials/material_15.tres"
+},
+"material_16": {
+"use_external/enabled": true,
+"use_external/fallback_path": "res://grt_demo/assets/sponza/materials/material_16.tres",
+"use_external/path": "res://grt_demo/assets/sponza/materials/material_16.tres"
+},
+"material_17": {
+"use_external/enabled": true,
+"use_external/fallback_path": "res://grt_demo/assets/sponza/materials/material_17.tres",
+"use_external/path": "res://grt_demo/assets/sponza/materials/material_17.tres"
+},
+"material_18": {
+"use_external/enabled": true,
+"use_external/fallback_path": "res://grt_demo/assets/sponza/materials/material_18.tres",
+"use_external/path": "res://grt_demo/assets/sponza/materials/material_18.tres"
+},
+"material_19": {
+"use_external/enabled": true,
+"use_external/fallback_path": "res://grt_demo/assets/sponza/materials/material_19.tres",
+"use_external/path": "res://grt_demo/assets/sponza/materials/material_19.tres"
+},
+"material_2": {
+"use_external/enabled": true,
+"use_external/fallback_path": "res://grt_demo/assets/sponza/materials/material_2.tres",
+"use_external/path": "res://grt_demo/assets/sponza/materials/material_2.tres"
+},
+"material_20": {
+"use_external/enabled": true,
+"use_external/fallback_path": "res://grt_demo/assets/sponza/materials/material_20.tres",
+"use_external/path": "res://grt_demo/assets/sponza/materials/material_20.tres"
+},
+"material_21": {
+"use_external/enabled": true,
+"use_external/fallback_path": "res://grt_demo/assets/sponza/materials/material_21.tres",
+"use_external/path": "res://grt_demo/assets/sponza/materials/material_21.tres"
+},
+"material_22": {
+"use_external/enabled": true,
+"use_external/fallback_path": "res://grt_demo/assets/sponza/materials/material_22.tres",
+"use_external/path": "res://grt_demo/assets/sponza/materials/material_22.tres"
+},
+"material_23": {
+"use_external/enabled": true,
+"use_external/fallback_path": "res://grt_demo/assets/sponza/materials/material_23.tres",
+"use_external/path": "res://grt_demo/assets/sponza/materials/material_23.tres"
+},
+"material_24": {
+"use_external/enabled": true,
+"use_external/fallback_path": "res://grt_demo/assets/sponza/materials/material_24.tres",
+"use_external/path": "res://grt_demo/assets/sponza/materials/material_24.tres"
+},
+"material_3": {
+"use_external/enabled": true,
+"use_external/fallback_path": "res://grt_demo/assets/sponza/materials/material_3.tres",
+"use_external/path": "uid://c5wbneb04ea8g"
+},
+"material_4": {
+"use_external/enabled": true,
+"use_external/fallback_path": "res://grt_demo/assets/sponza/materials/material_4.tres",
+"use_external/path": "res://grt_demo/assets/sponza/materials/material_4.tres"
+},
+"material_5": {
+"use_external/enabled": true,
+"use_external/fallback_path": "res://grt_demo/assets/sponza/materials/material_5.tres",
+"use_external/path": "uid://ds3p5jlykbphe"
+},
+"material_6": {
+"use_external/enabled": true,
+"use_external/fallback_path": "res://grt_demo/assets/sponza/materials/material_6.tres",
+"use_external/path": "uid://oi0wjmnre257"
+},
+"material_7": {
+"use_external/enabled": true,
+"use_external/fallback_path": "res://grt_demo/assets/sponza/materials/material_7.tres",
+"use_external/path": "res://grt_demo/assets/sponza/materials/material_7.tres"
+},
+"material_8": {
+"use_external/enabled": true,
+"use_external/fallback_path": "res://grt_demo/assets/sponza/materials/material_8.tres",
+"use_external/path": "res://grt_demo/assets/sponza/materials/material_8.tres"
+},
+"material_9": {
+"use_external/enabled": true,
+"use_external/fallback_path": "res://grt_demo/assets/sponza/materials/material_9.tres",
+"use_external/path": "res://grt_demo/assets/sponza/materials/material_9.tres"
+}
+}
+}
+gltf/naming_version=2
+gltf/embedded_image_handling=1
+gltf/texture_map_mode=1

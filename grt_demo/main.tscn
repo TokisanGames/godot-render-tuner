@@ -3,6 +3,7 @@
 [ext_resource type="Script" uid="uid://byuvi2m8gp6ig" path="res://addons/render_tuner/runtime/grt_fly_camera.gd" id="1_fly"]
 [ext_resource type="Script" uid="uid://d1bxpuhpj4weg" path="res://addons/render_tuner/runtime/grt_config.gd" id="2_config"]
 [ext_resource type="PackedScene" uid="uid://cf8qpxkf57kdb" path="res://grt_demo/assets/stress_corner.tscn" id="4_o6na8"]
+[ext_resource type="PackedScene" uid="uid://cgjfrlaoqq8oh" path="res://grt_demo/assets/sponza/Sponza.gltf" id="4_sponza"]
 [ext_resource type="Shader" uid="uid://5yvr7l8gl7ue" path="res://addons/render_tuner/extras/materials/ao_demo_material.gdshader" id="5_shader"]
 [ext_resource type="Texture2D" uid="uid://db8tnp2ql6jkj" path="res://grt_demo/assets/sponza/textures/5823059166183034438.jpg" id="6_floor"]
 
@@ -70,6 +71,8 @@ omni_range = 12.0
 [node name="Ground" type="MeshInstance3D" parent="Level" unique_id=736709675]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.05, 0)
 mesh = SubResource("ground_mesh")
+
+[node name="Sponza" parent="Level" unique_id=1946761544 instance=ExtResource("4_sponza")]
 
 [node name="StressCorner" parent="Level" unique_id=2107402793 instance=ExtResource("4_o6na8")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 9, 0, 21)
