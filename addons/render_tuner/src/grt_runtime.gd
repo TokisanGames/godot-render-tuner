@@ -11,8 +11,7 @@ extends Node
 ##   "load environment settings at start" setting is off. The scene's existing
 ##   SSAO state is always read so the panel can mirror it, but nothing is
 ##   written until the operator changes something.
-## - The overlay hotkey (Ctrl+Alt+<key>, default F1, rebindable in the
-##   overlay): opens or closes the tuner session (GRTTuner).
+## - The overlay hotkey opens or closes the tuner session (GRTTuner).
 ##
 ## Nodes created here (the AO manager, render options, tuner session) live
 ## under the autoload, never inside the user's scene. If the editor plugin has
@@ -23,11 +22,14 @@ const PLUGIN_PATH := "res://addons/render_tuner/plugin.cfg"
 
 ## Canonical defaults for the overlay meta settings ([global] "tuner" in
 ## grt_config.ini). meta_get() falls back to these when a key is not stored.
+## hotkey_mods is a bitmask: 1=Ctrl, 2=Alt, 4=Shift, 8=Meta (2 = Alt only —
+## a left-hand toggle, Alt + `).
 const META_DEFAULTS: Dictionary = {
 	"apply_at_start": true,
 	"persist": true,
 	"overlay_in_export": false,
-	"hotkey_key": KEY_F1,
+	"hotkey_key": KEY_QUOTELEFT,
+	"hotkey_mods": 2,
 }
 
 ## Plugin version, mirrored from plugin.cfg's `version` — bump both together.
@@ -49,8 +51,10 @@ var tuner: GRTTuner
 ## Overlay meta settings ([global] "tuner" in grt_config.ini):
 ## apply_at_start, persist, overlay_in_export, hotkey_key.
 var _tuner_meta: Dictionary = {}
-## Cached hotkey key from the meta (physical keycode; modifiers are Ctrl+Alt).
-var _hotkey_key: int = KEY_F1
+## Cached hotkey from the meta: physical keycode + modifier bitmask
+## (1=Ctrl, 2=Alt, 4=Shift, 8=Meta).
+var _hotkey_key: int = KEY_QUOTELEFT
+var _hotkey_mods: int = 2
 var _apply_scheduled: bool = false
 var _reapply_scheduled: bool = false
 
@@ -61,13 +65,17 @@ func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	store = GRTConfigStore.new()
 	_tuner_meta = store.load_tuner()
-	_hotkey_key = int(_tuner_meta.get("hotkey_key", KEY_F1))
+	_hotkey_key = int(_tuner_meta.get("hotkey_key", META_DEFAULTS["hotkey_key"]))
+	_hotkey_mods = int(_tuner_meta.get("hotkey_mods", META_DEFAULTS["hotkey_mods"]))
 	# Event-based scene watch: no per-frame polling. A scene bringing its
 	# environment (or any new root child — loading screens, UI layers) into
 	# the tree is the moment saved settings may need applying; a host freeing
 	# its environment or camera orphans the providers and needs a re-resolve.
 	get_tree().node_added.connect(_on_node_added)
 	get_tree().node_removed.connect(_on_node_removed)
+	# Input priority: this autoload must stay the LAST root child so its
+	# `_input` hotkey handler runs before any host node's `_input`.
+	get_tree().root.child_order_changed.connect(_reassert_order)
 	_dbg("runtime ready: store=%s meta=%s" % [_grt_debug_path(), _tuner_meta])
 	# The boot scene is already in the tree by the time the autoload's _ready
 	# runs (Main::start adds it first), so no node_added event will fire for
@@ -75,6 +83,35 @@ func _ready() -> void:
 	# later — scene changes, rebuilt environments, spawned cameras — is
 	# covered by the hooks above.
 	_apply_for_scene(get_tree().current_scene, true)
+
+
+## Root-child order, re-asserted whenever anything (the host, the session,
+## this runtime) adds, removes or moves a root child:
+## - this autoload last: its `_input` sees the overlay hotkey before any
+##   host `_input` handler can consume it;
+## - the session UI layer second-to-last while a session is open: its input
+##   catcher still runs before the host's UI, right after this handler.
+## Moving only fires when the position actually changes, so this terminates.
+func _reassert_order() -> void:
+	if not is_inside_tree():
+		return
+	# The signal can fire while a parent is mid `add_child` ("busy setting up
+	# children"): defer the actual moves to the end of the frame.
+	_reassert_order_deferred.call_deferred()
+
+
+func _reassert_order_deferred() -> void:
+	if not is_inside_tree():
+		return
+	var root: Window = get_tree().root
+	if get_index() != root.get_child_count() - 1:
+		root.move_child(self, root.get_child_count() - 1)
+	if tuner != null and tuner._ui_layer != null \
+			and is_instance_valid(tuner._ui_layer) \
+			and tuner._ui_layer.get_parent() == root:
+		var target: int = root.get_child_count() - 2
+		if tuner._ui_layer.get_index() != target:
+			root.move_child(tuner._ui_layer, target)
 
 
 ## Diagnostics, gated by GRT_DEBUG=1 in the environment.
@@ -133,17 +170,21 @@ func _run_reapply() -> void:
 		_apply_for_scene(scene, tuner == null)
 
 
-## The overlay hotkey: Ctrl+Alt+<key>, detected from unhandled key events (a
-## game consuming every key in _input can hide it — the combo is chosen to be
-## unlikely to be consumed). Toggles the tuner session.
-func _unhandled_input(event: InputEvent) -> void:
+## The overlay hotkey: Alt+<key> (default `, rebindable in the
+## overlay). Detected in `_input` — the runtime keeps itself as the LAST root
+## child so its `_input` runs before any host node's `_input`, which is what
+## lets it survive games that consume keys (their UIs commonly
+## `accept_event()` them). Toggles the tuner session.
+func _input(event: InputEvent) -> void:
 	if store == null or not (event is InputEventKey):
 		return
 	var key := event as InputEventKey
 	if not key.pressed or key.echo:
 		return
-	if key.physical_keycode != _hotkey_key or not key.ctrl_pressed \
-			or not key.alt_pressed:
+	# While a rebind capture is active the session's catcher owns the keys.
+	if tuner != null and tuner.hotkey_capture:
+		return
+	if key.physical_keycode != _hotkey_key or not _mods_match(key):
 		return
 	if GRTConfigStore.is_exported() and not meta_get("overlay_in_export", false):
 		return  # Shipping build with the overlay disabled: ignore the hotkey.
@@ -152,6 +193,15 @@ func _unhandled_input(event: InputEvent) -> void:
 	else:
 		close_tuner()
 	get_viewport().set_input_as_handled()
+
+
+## The event's modifiers must match the stored binding exactly, so the plain
+## key (and other modifier combos) never trigger the overlay by accident.
+func _mods_match(key: InputEventKey) -> bool:
+	return key.ctrl_pressed == bool(_hotkey_mods & 1) \
+			and key.alt_pressed == bool(_hotkey_mods & 2) \
+			and key.shift_pressed == bool(_hotkey_mods & 4) \
+			and key.meta_pressed == bool(_hotkey_mods & 8)
 
 
 static func plugin_enabled() -> bool:
@@ -181,8 +231,21 @@ func close_tuner() -> void:
 		return
 	var session: GRTTuner = tuner
 	tuner = null
+	session._closing = true
 	session.queue_free()
 	_dbg("tuner session closed")
+
+
+## Re-reads the overlay meta from the store (after an external ini change or
+## a store reload) and announces it, so open panels refresh their labels.
+func reload_meta() -> void:
+	if store == null:
+		return
+	_tuner_meta = store.load_tuner()
+	_hotkey_key = int(_tuner_meta.get("hotkey_key", META_DEFAULTS["hotkey_key"]))
+	_hotkey_mods = int(_tuner_meta.get("hotkey_mods", META_DEFAULTS["hotkey_mods"]))
+	tuner_meta_changed.emit("hotkey_key")
+	_dbg("meta reloaded: %s" % _tuner_meta)
 
 
 ## Reads one overlay meta setting, falling back to the canonical default.
@@ -201,6 +264,8 @@ func set_tuner_meta(key: String, value: Variant) -> void:
 	_tuner_meta[key] = value
 	if key == "hotkey_key":
 		_hotkey_key = int(value)
+	elif key == "hotkey_mods":
+		_hotkey_mods = int(value)
 	store.save_tuner(_tuner_meta)
 	tuner_meta_changed.emit(key)
 
@@ -208,6 +273,8 @@ func set_tuner_meta(key: String, value: Variant) -> void:
 ## Returns the Environment to configure: a WorldEnvironment's resource if the
 ## scene has one, else the world's own Environment (always exists at runtime;
 ## created in memory if never assigned). Never adds nodes to the user's scene.
+## `root` may be the tree root: hosts keep their WorldEnvironment outside the
+## current scene (viewport-level rigs, SubViewport worlds).
 static func find_environment(root: Node) -> Environment:
 	for node: Node in root.find_children("*", "WorldEnvironment", true, false):
 		var env: Environment = (node as WorldEnvironment).environment
@@ -232,20 +299,34 @@ static func find_sun(root: Node) -> DirectionalLight3D:
 	return null
 
 
+## Every DirectionalLight3D under `root` — "lighting off" should zero them all
+## (a Sky3D rig has a sun AND a moon), and hosts keep lights outside the
+## current scene, so callers scan the whole tree.
+static func find_lights(root: Node) -> Array[DirectionalLight3D]:
+	var out: Array[DirectionalLight3D] = []
+	for node: Node in root.find_children("*", "DirectionalLight3D", true, false):
+		var light := node as DirectionalLight3D
+		if light != null:
+			out.append(light)
+	return out
+
+
 static func find_camera(root: Node) -> Camera3D:
 	var viewport: Viewport = root.get_viewport()
 	return viewport.get_camera_3d() if viewport != null else null
 
 
 ## The AO manager is shared: the tuner session, the overlay and explicit API
-## calls all go through this one instance.
-func ensure_ao_manager(env: Environment, sun: Light3D, camera: Camera3D,
+## calls all go through this one instance. `lights` is every directional
+## light the "lighting off" toggle should zero (a Sky3D rig has a sun AND a
+## moon, and hosts keep lights outside the current scene).
+func ensure_ao_manager(env: Environment, lights: Array, camera: Camera3D,
 		level_root: Node = null) -> GRTAOManager:
 	if ao == null:
 		ao = GRTAOManager.new()
 		ao.name = "GRTAOManager"
 		add_child(ao)
-	ao.configure(env, [sun] if sun != null else [], level_root, camera)
+	ao.configure(env, lights, level_root, camera)
 	return ao
 
 
@@ -285,6 +366,7 @@ func _apply_for_scene(scene: Node = null, allow_restore: bool = true) -> void:
 		_dbg("apply: no environment found for scene=%s" % scene)
 		return
 	var sun: DirectionalLight3D = find_sun(scan_root)
+	var lights: Array[DirectionalLight3D] = find_lights(get_tree().root)
 	var viewport: Viewport = scan_root.get_viewport()
 	var options: GRTRenderOptions = ensure_render_options(viewport, env, sun)
 	# While a session is open its fly camera owns the view; otherwise the
@@ -293,7 +375,7 @@ func _apply_for_scene(scene: Node = null, allow_restore: bool = true) -> void:
 	if tuner != null and tuner.camera != null:
 		camera = tuner.camera
 	var level_root: Node = scene if scene != null else scan_root
-	var manager: GRTAOManager = ensure_ao_manager(env, sun, camera, level_root)
+	var manager: GRTAOManager = ensure_ao_manager(env, lights, camera, level_root)
 	var restore_on: bool = allow_restore and meta_get("apply_at_start", true)
 	_dbg("apply: scene=%s env=%s camera=%s session=%s restore=%s" % [scene, env,
 			camera, tuner != null, restore_on])
@@ -318,3 +400,10 @@ func _apply_for_scene(scene: Node = null, allow_restore: bool = true) -> void:
 ## scene root.
 static func scene_section_root(scene: Node) -> Node:
 	return scene
+
+
+func _notification(what: int) -> void:
+	# A quit with pending writes must not lose them: the tuner's deferred
+	# save would never run once the tree is being torn down.
+	if what == NOTIFICATION_WM_CLOSE_REQUEST and store != null:
+		store.save()

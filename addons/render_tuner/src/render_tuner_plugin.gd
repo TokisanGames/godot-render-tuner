@@ -6,8 +6,8 @@ extends EditorPlugin
 ## for drop-in use, with zero scene changes required:
 ##  - registers the `GRT` autoload (`grt_runtime.gd`), which applies
 ##    grt_config.ini as scenes load, owns the shared AO manager / render
-##    options, and opens the in-game tuner overlay on its hotkey
-##    (Ctrl+Alt+F1 by default). While the game runs it consumes nothing.
+##    options, and opens the in-game tuner overlay on its hotkey.
+##    While the game runs it consumes nothing.
 ##  - registers the AO modules' shader globals (`cortao_texture`,
 ##    `xe_gtao_texture`), which the Materials apply mode reads through the
 ##    modules' .gdshaderinc includes. They default to a shared 1x1 white

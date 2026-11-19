@@ -5,7 +5,8 @@ extends Node
 ## this node rides alongside it because a node inside that SubViewport does
 ## not see events the root UI already consumed.
 ##
-## GRTTuner keeps this layer as the last root child, and _input propagates in
+## The runtime keeps this layer as the second-to-last root child (right before
+## the autoload itself), and _input propagates in
 ## reverse tree order, so this node's _input runs before the game's own
 ## _input handlers — a host UI commonly consumes the wheel (for map zoom, for
 ## example) and would otherwise starve both FOV and the panel.

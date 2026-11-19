@@ -79,6 +79,7 @@ var _settings: Dictionary = {
 
 var _white_material: StandardMaterial3D
 var _textures_saved: Dictionary = {}  # MeshInstance3D -> Array[Material]
+var _multimesh_saved: Dictionary = {}  # Mesh (MultiMesh base) -> Array[Material]
 var _textures_off: bool = false
 var _lighting_saved: Dictionary = {}  # Light3D -> energy
 var _lighting_off: bool = false
@@ -103,6 +104,7 @@ func configure(env: Environment, lights: Array, level_root: Node, camera: Camera
 	_level_root = level_root
 	_camera = camera
 	_lights.assign(lights)
+	debug_print("configure: lights=%d env=%s camera=%s" % [lights.size(), env, camera])
 	_white_material = StandardMaterial3D.new()
 	_white_material.albedo_color = Color(0.9, 0.9, 0.9)
 	_white_material.roughness = 0.9
@@ -388,7 +390,12 @@ func set_textures_off(off: bool) -> void:
 	if off == _textures_off or _level_root == null:
 		return
 	_textures_off = off
-	for node: Node in _level_root.find_children("*", "MeshInstance3D", true, false):
+	# Walk the whole game tree, not just the level root: hosts keep content
+	# outside the current scene (a player spawned by boot code, generated
+	# MultiMesh props, environments at the viewport level). MultiMesh
+	# instances are their own node type with resource-held materials.
+	var tree_root: Node = _level_root.get_tree().root
+	for node: Node in tree_root.find_children("*", "MeshInstance3D", true, false):
 		var mi := node as MeshInstance3D
 		if mi == null or not is_instance_valid(mi) or mi.mesh == null:
 			continue
@@ -402,8 +409,31 @@ func set_textures_off(off: bool) -> void:
 				mi.set_surface_override_material(i, _white_material)
 			else:
 				mi.set_surface_override_material(i, _textures_saved[mi][i])
+	for node: Node in tree_root.find_children("*", "MultiMeshInstance3D", true, false):
+		var mmi := node as MultiMeshInstance3D
+		if mmi == null or not is_instance_valid(mmi) or mmi.multimesh == null:
+			continue
+		_toggle_multimesh(mmi.multimesh, off)
 	if not _restoring:
 		feature_state_changed.emit()
+
+
+## MultiMesh materials live on the shared MultiMesh's mesh resource, not on
+## instance surface overrides — swap them there so every instance toggles.
+func _toggle_multimesh(mm: MultiMesh, off: bool) -> void:
+	var base: Mesh = mm.mesh
+	if base == null:
+		return
+	if not _multimesh_saved.has(base):
+		var saved: Array = []
+		for i: int in base.get_surface_count():
+			saved.append(base.surface_get_material(i))
+		_multimesh_saved[base] = saved
+	for i: int in base.get_surface_count():
+		if off:
+			base.surface_set_material(i, _white_material)
+		else:
+			base.surface_set_material(i, _multimesh_saved[base][i])
 
 
 func toggle_textures() -> void:
@@ -427,12 +457,24 @@ func set_lighting_off(off: bool) -> void:
 ## Called from the toggle and from configure() after a light re-point, so a
 ## replacement sun is zeroed or restored like the original was.
 func _apply_lighting_state() -> void:
+	var valid: int = 0
+	for light: Light3D in _lights:
+		if is_instance_valid(light):
+			valid += 1
+	debug_print("lighting state: %d/%d lights valid, off=%s"
+			% [valid, _lights.size(), _lighting_off])
 	for light: Light3D in _lights:
 		if not is_instance_valid(light):
 			continue
 		if not _lighting_saved.has(light):
 			_lighting_saved[light] = light.light_energy
 		light.light_energy = 0.0 if _lighting_off else _lighting_saved[light]
+
+
+## Diagnostics, gated by GRT_DEBUG=1 in the environment.
+static func debug_print(message: String) -> void:
+	if OS.get_environment("GRT_DEBUG") == "1":
+		print("GRT DEBUG: " + message)
 
 
 func toggle_lighting() -> void:

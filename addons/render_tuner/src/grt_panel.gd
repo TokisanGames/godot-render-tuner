@@ -55,10 +55,12 @@ func _ready() -> void:
 	anchor_right = 1.0
 	anchor_top = 0.0
 	anchor_bottom = 1.0
+	# Full height; the extra right offset keeps breathing room between the
+	# content and the screen edge.
 	offset_left = -368.0
-	offset_right = -8.0
-	offset_top = 8.0
-	offset_bottom = -8.0
+	offset_right = -24.0
+	offset_top = 0.0
+	offset_bottom = 0.0
 
 	var margin := MarginContainer.new()
 	margin.add_theme_constant_override("margin_left", 12)
@@ -88,7 +90,7 @@ func _ready() -> void:
 	_close_button = Button.new()
 	_close_button.text = "X"
 	_close_button.focus_mode = Control.FOCUS_NONE
-	_close_button.tooltip_text = "Close the tuner (Ctrl+Alt+F1)"
+	_close_button.tooltip_text = "Close GRT"
 	_close_button.pressed.connect(func() -> void:
 		if _tuner != null:
 			_tuner.request_close()
@@ -156,9 +158,10 @@ func setup_tuner(tuner: GRTTuner) -> void:
 	_tuner = tuner
 	_title_label.text = "Godot Render Tuner - " + _tuner.runtime.version
 	_close_button.visible = true
-	# The hotkey button follows meta changes (e.g. a programmatic rebind).
+	# The hotkey button follows meta changes (e.g. a programmatic rebind); the
+	# key and its modifiers arrive as separate writes, so refresh on both.
 	_tuner.runtime.tuner_meta_changed.connect(func(key: String) -> void:
-		if key == "hotkey_key":
+		if key == "hotkey_key" or key == "hotkey_mods":
 			refresh_hotkey_label()
 	)
 
@@ -168,6 +171,8 @@ func setup_tuner(tuner: GRTTuner) -> void:
 	_sections_parent = tuner_box
 	var settings_content: VBoxContainer = _collapsible("Settings", true)
 	_sections_parent = settings_content
+	# Save scope first, then the startup/persistence options.
+	settings_content.add_child(_tuner._build_scope_selector())
 	var apply_check: CheckButton = _toggle_row(settings_content, "Load environment settings at start",
 		func() -> bool: return _tuner.runtime.meta_get("apply_at_start", true),
 		func(on: bool) -> void: _tuner.runtime.set_tuner_meta("apply_at_start", on))
@@ -188,8 +193,8 @@ func setup_tuner(tuner: GRTTuner) -> void:
 			+ "builds. Off by default for shipping."
 	_hotkey_button = Button.new()
 	_hotkey_button.focus_mode = Control.FOCUS_NONE
-	_hotkey_button.tooltip_text = "Click, then press any key: it becomes the " \
-			+ "overlay hotkey (with Ctrl+Alt). Esc cancels."
+	_hotkey_button.tooltip_text = "Click, then press a key combo (e.g. Alt+`): " \
+			+ "it becomes the overlay hotkey. Esc cancels."
 	_hotkey_button.pressed.connect(func() -> void: _tuner.begin_hotkey_capture())
 	var hotkey_row := HBoxContainer.new()
 	hotkey_row.add_theme_constant_override("separation", 8)
@@ -206,8 +211,8 @@ func setup_tuner(tuner: GRTTuner) -> void:
 
 	# Keyboard commands, at the bottom of the panel.
 	var keys := Label.new()
-	keys.text = ("(Ctrl+Alt+%s) close · (F9) panel · (F12) HUD · (R)eset pose · "
-			+ "(Tab) cycle modes · Esc mouse") % _hotkey_suffix()
+	keys.text = ("(%s) close · (F9) panel · (F12) HUD · (R)eset pose · "
+			+ "(Tab) cycle modes · Esc mouse") % _hotkey_text()
 	keys.add_theme_font_size_override("font_size", 11)
 	keys.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	keys.modulate = Color(1.0, 1.0, 1.0, 0.65)
@@ -216,18 +221,32 @@ func setup_tuner(tuner: GRTTuner) -> void:
 
 ## The bound hotkey key (physical keycode int) from the runtime meta.
 func _hotkey_key() -> int:
-	return int(_tuner.runtime.meta_get("hotkey_key", KEY_F1))
+	return int(_tuner.runtime.meta_get("hotkey_key", KEY_QUOTELEFT))
 
 
-## "F1" — the part after Ctrl+Alt.
+## Human-readable key name: the raw character for printable ASCII keys
+## (backtick, letters, digits), the engine name otherwise (F10, Escape…).
 func _hotkey_suffix() -> String:
-	var key: Key = _hotkey_key()
-	return OS.get_keycode_string(key)
+	var key: int = _hotkey_key()
+	if key >= 32 and key < 128:
+		return String.chr(key)
+	var keycode: Key = key
+	return OS.get_keycode_string(keycode)
 
 
-## Full combo label, e.g. "Ctrl+Alt+F1".
+## Full combo label from the stored modifier mask, e.g. "Alt+`".
 func _hotkey_text() -> String:
-	return "Ctrl+Alt+" + _hotkey_suffix()
+	var mods: int = int(_tuner.runtime.meta_get("hotkey_mods", 2))
+	var text: String = ""
+	if mods & 1:
+		text += "Ctrl+"
+	if mods & 2:
+		text += "Alt+"
+	if mods & 4:
+		text += "Shift+"
+	if mods & 8:
+		text += "Meta+"
+	return text + _hotkey_suffix()
 
 
 ## Updates the hotkey button's label from the stored binding.
@@ -244,8 +263,8 @@ func set_hotkey_capturing(on: bool) -> void:
 	_hotkey_button.text = "Press a key… (Esc cancels)" if on else _hotkey_text()
 
 
-## Inserts an arbitrary control right under the title (used by the tuner for
-## the save-scope selector, which sits above every section).
+## Inserts an arbitrary control right under the title (public hook for host
+## integrations; the tuner builds its own sections directly).
 func add_extra_control(control: Control) -> void:
 	_box.add_child(control)
 	_box.move_child(control, 1)  # below the title, above all sections

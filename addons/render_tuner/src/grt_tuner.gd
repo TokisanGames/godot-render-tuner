@@ -1,8 +1,7 @@
 class_name GRTTuner
 extends Node
 ## The in-game tuner session, created on demand by the GRT autoload when the
-## operator presses the overlay hotkey (Ctrl+Alt+F1 by default, rebindable in
-## the overlay). There is no scene node to add: a host installs the plugin and
+## operator presses the overlay hotkey. There is no scene node to add: a host installs the plugin and
 ## the autoload, and GRT consumes nothing until the session opens.
 ##
 ## Opening: pauses the tree, captures the mouse, spawns a GRTFlyCamera that
@@ -81,15 +80,20 @@ func _ready() -> void:
 	_was_paused = get_tree().paused
 	_prev_mouse_mode = Input.mouse_mode
 	_prev_camera = get_viewport().get_camera_3d()
+	# The session always opens in mouse-free mode (the host may have captured
+	# it before the overlay came up): the snapshot above restores whatever the
+	# host had at close.
+	Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
 	level_root = get_tree().current_scene
 	environment = _resolve_environment()
 	sun = _resolve_sun()
 	persist = runtime.meta_get("persist", true)
 	# The fly camera starts where the game's view is right now: transform and
 	# FOV copied from whatever camera is current at open.
-	camera = _spawn_camera(get_viewport().get_camera_3d())
+	camera = _spawn_camera(_prev_camera)
 	_wire_camera()
-	ao_manager = runtime.ensure_ao_manager(environment, sun, camera, level_root)
+	ao_manager = runtime.ensure_ao_manager(environment,
+			GRTRuntime.find_lights(get_tree().root), camera, level_root)
 	render_options = runtime.ensure_render_options(get_viewport(), environment,
 			sun)
 
@@ -121,8 +125,9 @@ func _process(delta: float) -> void:
 	if _mouse_captured and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
 		Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
 	if camera != null and is_instance_valid(camera):
-		var viewport: Viewport = get_viewport()
-		if viewport != null and viewport.get_camera_3d() != camera:
+		# Compare within the camera's own viewport: a SubViewport-hosted game
+		# renders through a different viewport than the tuner lives in.
+		if camera.get_viewport().get_camera_3d() != camera:
 			camera.make_current()
 	# Re-point providers when the host swaps its scene contents or something
 	# else has taken the AO manager's camera.
@@ -144,9 +149,19 @@ func _effective_camera() -> Camera3D:
 ## Tears the session down and restores the host state captured at open. Runs
 ## from _exit_tree, so every removal path (hotkey close, X button, quit)
 ## restores the game exactly once.
+## True while this session is being closed by the runtime: only then does
+## `_exit_tree` restore the host state (a quit tears the whole tree down and
+## the parents are busy mid-removal — nothing to restore, writes to flush).
+var _closing: bool = false
+
+
 func _exit_tree() -> void:
-	if get_tree().root.child_order_changed.is_connected(_on_root_order_changed):
-		get_tree().root.child_order_changed.disconnect(_on_root_order_changed)
+	if not _closing:
+		# Tree teardown (quit): flush pending writes; the host state does not
+		# need restoring and the parents are busy mid-removal.
+		if _save_queued:
+			_save()
+		return
 	if _ui_layer != null and is_instance_valid(_ui_layer):
 		_ui_layer.queue_free()
 	_ui_layer = null
@@ -156,18 +171,22 @@ func _exit_tree() -> void:
 	# Free the fly camera BEFORE resolving the hand-back: a queue_free would
 	# leave it current for one more frame and the manager would keep a camera
 	# that is about to die (its attached effect dying with it).
+	var cam_viewport: Viewport = null
 	if camera != null and is_instance_valid(camera):
-		camera.get_parent().remove_child(camera)
-		camera.free()
+		cam_viewport = camera.get_viewport()
+		camera.free()  # free() detaches; the parent may already be gone at quit
 	camera = null
 	# Give the view back to the game's camera, then hand the AO manager over
 	# to it (the manager re-attaches its active effect to that camera).
 	if _prev_camera != null and is_instance_valid(_prev_camera):
 		_prev_camera.make_current()
-	var hand_back: Camera3D = get_viewport().get_camera_3d()
+	var hand_back: Camera3D = _prev_camera if _prev_camera != null \
+			and is_instance_valid(_prev_camera) else null
+	if hand_back == null and cam_viewport != null:
+		hand_back = cam_viewport.get_camera_3d()
 	if ao_manager != null:
-		ao_manager.configure(environment, [sun] if sun != null else [],
-				level_root, hand_back)
+		ao_manager.configure(environment,
+				GRTRuntime.find_lights(get_tree().root), level_root, hand_back)
 	get_tree().paused = _was_paused
 	Input.set_mouse_mode(_prev_mouse_mode)
 	_mouse_captured = false
@@ -203,8 +222,8 @@ func _refresh_scene_refs() -> bool:
 	environment = new_environment
 	sun = new_sun
 	if ao_manager != null:
-		ao_manager.configure(environment, [sun] if sun != null else [],
-				level_root, camera)
+		ao_manager.configure(environment,
+				GRTRuntime.find_lights(get_tree().root), level_root, camera)
 	if render_options != null:
 		render_options.configure(get_viewport(), environment, sun)
 	if panel != null:
@@ -212,31 +231,35 @@ func _refresh_scene_refs() -> bool:
 	return true
 
 
-## The scene's live Environment. The level root comes first; a host that owns
-## its WorldEnvironment at the viewport level (outside the loaded level) is
-## covered by the world fallback inside GRTRuntime.find_environment().
+## The scene's live Environment, resolved in tiers: the level root's own
+## WorldEnvironment first; then anywhere in the tree (a host may keep its
+## Sky3D outside the scene — at the viewport level, in a SubViewport…); and
+## finally the level's own world as a fallback. The tuner's viewport is used
+## only as a last resort, because a SubViewport-hosted game renders a
+## different world than the root one.
 func _resolve_environment() -> Environment:
 	var env: Environment = null
 	if level_root != null and is_instance_valid(level_root):
 		env = GRTRuntime.find_environment(level_root)
-	if env == null and get_viewport() != null:
-		env = GRTRuntime.find_environment(get_viewport())
+	if env == null:
+		env = GRTRuntime.find_environment(get_tree().root)
+	if env == null and level_root != null and is_instance_valid(level_root):
+		env = GRTRuntime.find_environment(level_root.get_viewport())
 	return env
 
 
-## The scene's sun. A host may keep its Sky3D — or any WorldEnvironment —
-## outside the level root; games arrange their scenes in many ways, so fall
-## back to searching the whole viewport tree.
+## The scene's sun, resolved in the same tiers as the environment: the level
+## root first, then anywhere in the tree (the host may rebuild its lighting
+## outside the level root).
 func _resolve_sun() -> DirectionalLight3D:
 	if level_root != null and is_instance_valid(level_root):
 		var scene_sun: DirectionalLight3D = GRTRuntime.find_sun(level_root)
 		if scene_sun != null:
 			return scene_sun
-	var viewport: Viewport = get_viewport()
-	if viewport == null:
-		return null
-	for node: Node in viewport.find_children("*", "DirectionalLight3D", true, false):
-		return node as DirectionalLight3D
+	for node: Node in get_tree().root.find_children("*", "DirectionalLight3D", true, false):
+		var light := node as DirectionalLight3D
+		if light != null:
+			return light
 	return null
 
 
@@ -295,7 +318,9 @@ func _reconcile() -> void:
 ## Creates the tuner UI layer at the root window and raises it above every
 ## existing game CanvasLayer. A game that renders through a SubViewport keeps
 ## its HUD in root layers; a CanvasLayer inside the SubViewport would render
-## below them.
+## below them. The runtime owns the root-child ORDER (this layer ends up
+## second-to-last, right before the autoload, so the catcher's `_input` runs
+## before the host's UI); this function only manages the layer VALUE.
 func _create_ui_layer() -> void:
 	_ui_layer = CanvasLayer.new()
 	_ui_layer.name = "GRTUI"
@@ -304,18 +329,6 @@ func _create_ui_layer() -> void:
 	# then fails with "Parent node is busy setting up children"), so queue the
 	# attachment and let _build_ui wait for it.
 	get_tree().root.add_child.call_deferred(_ui_layer)
-	# Hosts often add their UI to the root after startup, deferred. _input
-	# propagates in reverse tree order, so whichever root child is last sees
-	# input first — the catcher must stay last to take mouse look and hotkeys
-	# before the game's UI consumes them.
-	get_tree().root.child_order_changed.connect(_on_root_order_changed)
-
-
-func _on_root_order_changed() -> void:
-	if _ui_layer == null or not is_instance_valid(_ui_layer) \
-			or not _ui_layer.is_inside_tree():
-		return
-	_refresh_ui_layer()
 
 
 ## Builds the panel, HUD and input catcher into the root UI layer. Deferred
@@ -339,7 +352,6 @@ func _build_ui() -> void:
 	panel.theme = _default_theme
 	_ui_layer.add_child(panel)
 	panel.setup(ao_manager, camera, sun, render_options)
-	panel.add_extra_control(_build_scope_selector())
 	panel.setup_tuner(self)
 	hud = GRTOverlay.new()
 	hud.name = "GRTOverlay"
@@ -354,37 +366,41 @@ func _build_ui() -> void:
 	_ui_layer.add_child(_input_catcher)
 
 
+## Keeps the tuner UI layer's VALUE above every game CanvasLayer in the root
+## viewport (re-scanned on the periodic tick; the runtime owns the layer's
+## root-child position).
 func _refresh_ui_layer() -> void:
 	if _ui_layer == null or not is_instance_valid(_ui_layer):
 		return
-	var root: Window = get_tree().root
-	# Input order: be the last root child so the catcher's _input runs before
-	# any game UI added after us (moving fires child_order_changed again, but
-	# only when the position actually changes, so this terminates).
-	if _ui_layer.get_index() != root.get_child_count() - 1:
-		root.move_child(_ui_layer, root.get_child_count() - 1)
 	var top: int = 0
 	# Game CanvasLayers are usually nested under the main scene, not direct
 	# children of the root, so scan the whole tree but only count layers in the
 	# root viewport (a layer inside a SubViewport cannot cover our UI).
-	for node: Node in root.find_children("*", "CanvasLayer", true, false):
+	for node: Node in get_tree().root.find_children("*", "CanvasLayer", true, false):
 		var layer_node := node as CanvasLayer
 		if layer_node == null or layer_node == _ui_layer:
 			continue
-		if layer_node.get_viewport() == root:
+		if layer_node.get_viewport() == get_tree().root:
 			top = maxi(top, layer_node.layer)
 	_ui_layer.layer = maxi(UI_LAYER_MIN, top + 1)
 
 
 ## Spawns the session's fly camera. The scene's active camera is only read for
 ## a starting pose, never reparented or reconfigured: that keeps cameras with
-## custom scripts out of GRT's type assumptions.
+## custom scripts out of GRT's type assumptions. The camera is parented into
+## the source camera's viewport when there is one — a SubViewport-hosted game
+## renders through its own viewport, so the fly camera (and the AO compositor
+## effect on it) must live there to be visible.
 func _spawn_camera(from: Camera3D = null) -> GRTFlyCamera:
 	var fly := GRTFlyCamera.new()
 	fly.name = "GRTFlyCamera"
-	# Parent to the session: it lives exactly as long as the tuner and is
-	# never a game camera.
-	add_child(fly)
+	# Parent next to the source camera's viewport so the fly view renders in
+	# the same world the game renders; the session itself is the fallback for
+	# a game with no camera at all.
+	var parent: Node = self
+	if from != null and is_instance_valid(from) and from.get_viewport() != null:
+		parent = from.get_viewport()
+	parent.add_child(fly)
 	if from != null:
 		_copy_camera_pose(fly, from)
 	else:
@@ -507,8 +523,9 @@ func _unhandled_input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 
 
-## Starts hotkey rebinding: the next pressed key becomes the overlay hotkey
-## (Esc cancels). The input catcher forwards the key event here.
+## Starts hotkey rebinding: the next pressed key (with whatever modifiers are
+## held) becomes the overlay hotkey (Esc cancels). The input catcher forwards
+## the key event here.
 func begin_hotkey_capture() -> void:
 	hotkey_capture = true
 	if panel != null:
@@ -521,7 +538,12 @@ func capture_hotkey_key(event: InputEventKey) -> void:
 		panel.set_hotkey_capturing(false)
 	if event.physical_keycode == KEY_ESCAPE:
 		return  # Cancel without changing the binding.
+	var mods: int = (1 if event.ctrl_pressed else 0) \
+			+ (2 if event.alt_pressed else 0) \
+			+ (4 if event.shift_pressed else 0) \
+			+ (8 if event.meta_pressed else 0)
 	runtime.set_tuner_meta("hotkey_key", event.physical_keycode)
+	runtime.set_tuner_meta("hotkey_mods", mods)
 	if panel != null:
 		panel.refresh_hotkey_label()
 
