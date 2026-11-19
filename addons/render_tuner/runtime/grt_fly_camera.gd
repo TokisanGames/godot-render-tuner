@@ -61,28 +61,51 @@ func reset_pose() -> void:
 	adjust_fov(_home_fov)
 
 
+## True once the user has flown or changed FOV since the last save_home_pose().
+## GRTConfig uses this to stop copying a late-arriving game camera once the
+## user has taken control.
+func has_moved_from_home() -> bool:
+	if not _has_home:
+		return false
+	return not global_transform.is_equal_approx(_home_transform) \
+			or not is_equal_approx(fov, _home_fov)
+
+
 func adjust_fov(value: float) -> void:
 	fov = clampf(value, min_fov, max_fov)
 	fov_changed.emit(fov)
 
 
-func _unhandled_input(event: InputEvent) -> void:
+## Handles mouse look and wheel FOV. Returns true when the event was used, so
+## GRTConfig's root input catcher can consume it before the game's UI (which
+## otherwise takes the wheel) sees it. Also called from _unhandled_input for
+## a standalone fly camera.
+func handle_look_input(event: InputEvent) -> bool:
 	if event is InputEventMouseMotion:
-		if Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
-			_yaw -= event.relative.x * mouse_sensitivity
-			_pitch = clampf(
-				_pitch - event.relative.y * mouse_sensitivity,
-				deg_to_rad(-89.0),
-				deg_to_rad(89.0)
-			)
-			rotation = Vector3(_pitch, _yaw, 0.0)
-	elif event is InputEventMouseButton and event.pressed \
+		if Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
+			return false
+		_yaw -= event.relative.x * mouse_sensitivity
+		_pitch = clampf(
+			_pitch - event.relative.y * mouse_sensitivity,
+			deg_to_rad(-89.0),
+			deg_to_rad(89.0)
+		)
+		rotation = Vector3(_pitch, _yaw, 0.0)
+		return true
+	if event is InputEventMouseButton and event.pressed \
 			and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		match event.button_index:
 			MOUSE_BUTTON_WHEEL_UP:
 				adjust_fov(fov - wheel_fov_step)
+				return true
 			MOUSE_BUTTON_WHEEL_DOWN:
 				adjust_fov(fov + wheel_fov_step)
+				return true
+	return false
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	handle_look_input(event)
 
 
 func _physics_process(delta: float) -> void:
