@@ -52,19 +52,19 @@ var _mode: int = Mode.DISABLED
 var _adopted_env: Environment
 ## True once a saved grt_config.ini has been restored: saved config always
 ## wins over whatever the host environment happens to contain.
-var _config_loaded := false
+var _config_loaded: bool = false
 ## True once the user changes a mode or setting: stop mirroring the host.
-var _user_modified := false
+var _user_modified: bool = false
 ## True while restore() loads the saved state: boot must not look like a user
 ## edit, or GRTConfig would rewrite grt_config.ini and replace a saved mode
 ## whose optional module is currently deleted with the fallback mode.
-var _restoring := false
+var _restoring: bool = false
 var _env: Environment
 var _lights: Array[Light3D] = []
 var _level_root: Node
 var _camera: Camera3D
-var _modules := {}  # Mode -> module instance
-var _settings := {
+var _modules: Dictionary = {}  # Mode -> module instance
+var _settings: Dictionary = {
 	Mode.SSAO: {
 		"radius": 1.0,
 		"intensity": 2.0,
@@ -78,12 +78,12 @@ var _settings := {
 }
 
 var _white_material: StandardMaterial3D
-var _textures_saved := {}  # MeshInstance3D -> Array[Material]
-var _textures_off := false
-var _lighting_saved := {}  # Light3D -> energy
-var _lighting_off := false
-var _sky_saved := {}
-var _sky_off := false
+var _textures_saved: Dictionary = {}  # MeshInstance3D -> Array[Material]
+var _textures_off: bool = false
+var _lighting_saved: Dictionary = {}  # Light3D -> energy
+var _lighting_off: bool = false
+var _sky_saved: Dictionary = {}
+var _sky_off: bool = false
 
 
 func _ready() -> void:
@@ -94,10 +94,10 @@ func configure(env: Environment, lights: Array, level_root: Node, camera: Camera
 	# Detect a re-point: a host that swaps its WorldEnvironment/level (boot
 	# code may free the scene's environment node and add a replacement) must
 	# not lose the active mode, and must not be re-adopted after the user tuned.
-	var env_changed := _env != null and env != _env
-	var root_changed := _level_root != null and level_root != _level_root
+	var env_changed: bool = _env != null and env != _env
+	var root_changed: bool = _level_root != null and level_root != _level_root
 	# A freed camera (freed with a previous scene) also counts as changed.
-	var cam_changed := _camera != null \
+	var cam_changed: bool = _camera != null \
 			and (not is_instance_valid(_camera) or camera != _camera)
 	_env = env
 	_level_root = level_root
@@ -174,7 +174,7 @@ func _try_module(mode: int, script_path: String) -> void:
 	if module_script.get_instance_base_type() != &"CompositorEffect":
 		push_warning("AO module %s does not extend CompositorEffect, ignoring." % script_path)
 		return
-	var module = module_script.new()
+	var module: Variant = module_script.new()
 	_modules[mode] = module
 	available_modes.append(mode)
 
@@ -222,10 +222,10 @@ func set_mode(mode: int) -> void:
 ## Activates a module effect: attaches it to the camera's Compositor, applies
 ## the mode's stored settings, then enables it.
 func _activate_module(mode: int) -> void:
-	var module = _modules.get(mode)
+	var module: Variant = _modules.get(mode)
 	if module == null:
 		return
-	var compositor := _ensure_compositor()
+	var compositor: Compositor = _ensure_compositor()
 	if compositor != null:
 		# Engine array properties return copies; mutate then assign back.
 		var effects: Array[CompositorEffect] = compositor.compositor_effects
@@ -239,14 +239,14 @@ func _activate_module(mode: int) -> void:
 ## Detaches a module effect from the camera's Compositor and deactivates it,
 ## so a switched-away mode leaves nothing behind in the compositor array.
 func _detach_module(mode: int) -> void:
-	var module = _modules.get(mode)
+	var module: Variant = _modules.get(mode)
 	if module == null:
 		return
 	if _camera != null and is_instance_valid(_camera) \
 			and _camera.compositor != null:
 		var compositor: Compositor = _camera.compositor
 		var effects: Array[CompositorEffect] = compositor.compositor_effects
-		var index := effects.find(module)
+		var index: int = effects.find(module)
 		if index >= 0:
 			effects.remove_at(index)
 			compositor.compositor_effects = effects
@@ -268,7 +268,7 @@ func _apply_module_settings(mode: int) -> void:
 	if not _settings.has(mode):
 		_settings[mode] = {}
 	var mode_settings: Dictionary = _settings[mode]
-	var module = _modules.get(mode)
+	var module: Variant = _modules.get(mode)
 	if module != null and mode_settings.is_empty():
 		for entry: Dictionary in get_mode_schema(mode):
 			mode_settings[entry["key"]] = entry.get("default")
@@ -278,7 +278,7 @@ func _apply_module_settings(mode: int) -> void:
 
 
 func get_mode_hint(mode: int) -> String:
-	var module = _modules.get(mode)
+	var module: Variant = _modules.get(mode)
 	if module != null and module.has_method("get_hint"):
 		return module.get_hint()
 	return ""
@@ -289,7 +289,7 @@ func get_mode_schema(mode: int) -> Array:
 		Mode.SSAO:
 			return SSAO_SCHEMA
 		_:
-			var module = _modules.get(mode)
+			var module: Variant = _modules.get(mode)
 			if module != null and module.has_method("get_schema"):
 				return module.get_schema()
 	return []
@@ -316,7 +316,7 @@ func _apply_setting_live(mode: int, key: String, value: Variant) -> void:
 			if _env != null:
 				_env.set("ssao_" + key, value)
 		_:
-			var module = _modules.get(mode)
+			var module: Variant = _modules.get(mode)
 			if module != null and module.has_method("apply_setting"):
 				module.apply_setting(key, value)
 	if not _restoring:
@@ -337,7 +337,7 @@ func _apply_ssao_settings() -> void:
 ## Snapshot of the active mode, every mode's settings and the scene toggles,
 ## for persistence.
 func serialize() -> Dictionary:
-	var modes := {}
+	var modes: Dictionary = {}
 	for mode: int in _settings:
 		modes[str(mode)] = _settings[mode].duplicate()
 	return {
@@ -388,16 +388,16 @@ func set_textures_off(off: bool) -> void:
 	if off == _textures_off or _level_root == null:
 		return
 	_textures_off = off
-	for node in _level_root.find_children("*", "MeshInstance3D", true, false):
+	for node: Node in _level_root.find_children("*", "MeshInstance3D", true, false):
 		var mi := node as MeshInstance3D
 		if mi == null or not is_instance_valid(mi) or mi.mesh == null:
 			continue
 		if not _textures_saved.has(mi):
 			var saved: Array = []
-			for i in mi.mesh.get_surface_count():
+			for i: int in mi.mesh.get_surface_count():
 				saved.append(mi.get_surface_override_material(i))
 			_textures_saved[mi] = saved
-		for i in mi.mesh.get_surface_count():
+		for i: int in mi.mesh.get_surface_count():
 			if off:
 				mi.set_surface_override_material(i, _white_material)
 			else:
@@ -427,7 +427,7 @@ func set_lighting_off(off: bool) -> void:
 ## Called from the toggle and from configure() after a light re-point, so a
 ## replacement sun is zeroed or restored like the original was.
 func _apply_lighting_state() -> void:
-	for light in _lights:
+	for light: Light3D in _lights:
 		if not is_instance_valid(light):
 			continue
 		if not _lighting_saved.has(light):
@@ -476,7 +476,7 @@ func toggle_sky() -> void:
 
 
 static func multi_bounce_supported() -> bool:
-	var version := Engine.get_version_info()
+	var version: Dictionary = Engine.get_version_info()
 	return version["major"] > 4 or (version["major"] == 4 and version["minor"] >= 8)
 
 

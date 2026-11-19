@@ -36,7 +36,7 @@ func _process(_delta: float) -> void:
 		return
 	# Watch for the main scene (and later scene changes) arriving, then apply
 	# the saved config for it. Cheap pointer compare per frame.
-	var scene := get_tree().current_scene
+	var scene: Node = get_tree().current_scene
 	if scene != _last_scene:
 		_last_scene = scene
 		if scene != null:
@@ -57,10 +57,10 @@ static func find_environment(root: Node) -> Environment:
 		var env: Environment = (node as WorldEnvironment).environment
 		if env != null:
 			return env
-	var viewport := root.get_viewport()
+	var viewport: Viewport = root.get_viewport()
 	if viewport == null:
 		return null
-	var world := viewport.find_world_3d()
+	var world: World3D = viewport.find_world_3d()
 	if world == null:
 		return null
 	if world.environment == null:
@@ -77,7 +77,7 @@ static func find_sun(root: Node) -> DirectionalLight3D:
 
 
 static func find_camera(root: Node) -> Camera3D:
-	var viewport := root.get_viewport()
+	var viewport: Viewport = root.get_viewport()
 	return viewport.get_camera_3d() if viewport != null else null
 
 
@@ -114,23 +114,23 @@ func save_settings(section: String, ao_manager: GRTAOManager,
 
 
 func _apply_for_scene(scene: Node) -> void:
-	var env := find_environment(scene)
+	var env: Environment = find_environment(scene)
 	if env == null:
 		return
-	var sun := find_sun(scene)
-	var options := ensure_render_options(scene.get_viewport(), env, sun)
+	var sun: DirectionalLight3D = find_sun(scene)
+	var options: GRTRenderOptions = ensure_render_options(scene.get_viewport(), env, sun)
 	# An active configurator owns the rendering camera: the AO compositor
 	# effects must live on its fly camera, not on whichever camera happens to
 	# be current when this applier runs (a game can switch cameras later).
-	var camera := find_camera(scene)
+	var camera: Camera3D = find_camera(scene)
 	for node: Node in scene.get_tree().get_nodes_in_group("grt_config"):
 		var config := node as GRTConfig
 		if config != null and config.camera != null:
 			camera = config.camera
 			break
-	var manager := ensure_ao_manager(env, sun, camera,
+	var manager: GRTAOManager = ensure_ao_manager(env, sun, camera,
 			scene_section_root(scene))
-	var section := GRTConfigStore.scene_section_for(scene)
+	var section: String = GRTConfigStore.scene_section_for(scene)
 	# Global first, then the scene's section overrides per key.
 	var scopes: Array[String] = [GRTConfigStore.GLOBAL_SECTION]
 	if section != GRTConfigStore.GLOBAL_SECTION:

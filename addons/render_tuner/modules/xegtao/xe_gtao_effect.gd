@@ -35,23 +35,23 @@ const GLOBAL_TEXTURE := &"xe_gtao_texture"
 ## Strength of the occlusion. At 0 the effect skips its passes, and in
 ## MATERIALS mode only clears the shared texture, so its views draw without
 ## occlusion; use that for cameras that shouldn't show any.
-@export_range(0.0, 1.0) var intensity := 1.0
+@export_range(0.0, 1.0) var intensity: float = 1.0
 @export var quality: Quality = Quality.HIGH
 ## Occlusion radius in world units.
-@export var radius := 4.0
+@export var radius: float = 4.0
 ## Share of the radius over which occluders fade out.
-@export_range(0.0, 1.0) var falloff_range := 0.615
-@export var radius_multiplier := 1.457
+@export_range(0.0, 1.0) var falloff_range: float = 0.615
+@export var radius_multiplier: float = 1.457
 ## Higher values concentrate samples near the centre.
-@export var sample_distribution_power := 2.0
-@export_range(0.0, 0.7) var thin_occluder_compensation := 0.0
+@export var sample_distribution_power: float = 2.0
+@export_range(0.0, 0.7) var thin_occluder_compensation: float = 0.0
 ## Applied to the final visibility; higher is darker.
-@export var final_value_power := 2.2
-@export var depth_mip_sampling_offset := 3.3
+@export var final_value_power: float = 2.2
+@export var depth_mip_sampling_offset: float = 3.3
 ## 0 = off, 1 = sharp, 2 = medium, 3 = soft.
-@export_range(0, 3) var denoise_passes := 2
+@export_range(0, 3) var denoise_passes: int = 2
 ## Varies the sample pattern every frame; only useful with TAA.
-@export var temporal_noise := false
+@export var temporal_noise: bool = false
 
 ## Render-thread textures of the last view rendered, for debugging.
 var debug_textures: Dictionary = {}
@@ -66,15 +66,15 @@ var _sampler: RID
 # top-left corner right before its own opaque pass, and RenderingDevice
 # orders that write after the previous view's reads, so every view's
 # materials read their own result. Render thread only, apart from _white.
-static var _instances := 0
+static var _instances: int = 0
 ## Written by the views; sized for the largest view so far.
 static var _shared := RID()
 static var _shared_size := Vector2i.ZERO
 ## Read by the materials; behind _shared for a frame after it grows.
 static var _published := RID()
-static var _publish_queued := false
+static var _publish_queued: bool = false
 ## Whether a view wrote to _published since it was last cleared.
-static var _dirty := false
+static var _dirty: bool = false
 ## Wraps _published for the materials.
 static var _texture: Texture2DRD
 ## The global's default, for when no effect is left.
@@ -127,12 +127,12 @@ func _initialize_compute() -> void:
 	var shader_dir: String = get_script().resource_path.get_base_dir().path_join("shaders")
 	for shader_name: String in SHADERS:
 		var file := load(shader_dir.path_join("xe_gtao_%s.glsl" % shader_name)) as RDShaderFile
-		var spirv := file.get_spirv()
+		var spirv: RDShaderSPIRV = file.get_spirv()
 		if not spirv.compile_error_compute.is_empty():
 			push_error("XeGTAO %s: %s" % [shader_name, spirv.compile_error_compute])
 			_pipelines.clear()
 			return
-		var shader := _rd.shader_create_from_spirv(spirv)
+		var shader: RID = _rd.shader_create_from_spirv(spirv)
 		_shaders[shader_name] = shader
 		_pipelines[shader_name] = _rd.compute_pipeline_create(shader)
 
@@ -157,10 +157,10 @@ func _render_callback(callback_type: int, render_data: RenderData) -> void:
 		# Keeps this view's materials from reading an earlier view's result.
 		return
 	var buffers := render_data.get_render_scene_buffers() as RenderSceneBuffersRD
-	var scene_data := render_data.get_render_scene_data()
+	var scene_data: RenderSceneData = render_data.get_render_scene_data()
 	if buffers == null or scene_data == null:
 		return
-	var size := buffers.get_internal_size()
+	var size: Vector2i = buffers.get_internal_size()
 	# The prepass normals only exist in Forward+.
 	if size.x < 2 or size.y < 2 or not buffers.has_texture(&"forward_clustered", &"normal_roughness"):
 		return
@@ -168,29 +168,29 @@ func _render_callback(callback_type: int, render_data: RenderData) -> void:
 	if apply_mode == ApplyMode.MATERIALS:
 		_ensure_shared(size)
 
-	var projection := scene_data.get_cam_projection()
+	var projection: Projection = scene_data.get_cam_projection()
 	# The renderer's projection may flip Y (and be reverse-Z); the buffers' row
 	# 0 is always the top of the view, so only the magnitudes matter here.
 	var tan_half_fov := Vector2(1.0 / absf(projection.x.x), 1.0 / absf(projection.y.y))
 	var pixel_size := Vector2(1.0 / size.x, 1.0 / size.y)
 	var ndc_to_view_mul := Vector2(tan_half_fov.x * 2.0, tan_half_fov.y * -2.0)
 	var ndc_to_view_add := Vector2(-tan_half_fov.x, tan_half_fov.y)
-	var preset := QUALITY_PRESETS[quality]
+	var preset: Vector2i = QUALITY_PRESETS[quality]
 
-	var depth_texture := buffers.get_depth_layer(0, false)
-	var normal_texture := buffers.get_texture(&"forward_clustered", &"normal_roughness")
-	var view_depth := buffers.get_texture(CONTEXT, &"depth")
-	var ao := buffers.get_texture(CONTEXT, &"ao")
-	var ao_pong := buffers.get_texture(CONTEXT, &"ao_pong")
-	var edges := buffers.get_texture(CONTEXT, &"edges")
+	var depth_texture: RID = buffers.get_depth_layer(0, false)
+	var normal_texture: RID = buffers.get_texture(&"forward_clustered", &"normal_roughness")
+	var view_depth: RID = buffers.get_texture(CONTEXT, &"depth")
+	var ao: RID = buffers.get_texture(CONTEXT, &"ao")
+	var ao_pong: RID = buffers.get_texture(CONTEXT, &"ao_pong")
+	var edges: RID = buffers.get_texture(CONTEXT, &"edges")
 
 	# Linear view-space depth and its MIP chain.
-	var scene_buffer := scene_data.get_uniform_buffer()
+	var scene_buffer: RID = scene_data.get_uniform_buffer()
 	_dispatch("prefilter_depths", [_sampled(0, depth_texture), _image(1, buffers.get_texture_slice(CONTEXT, &"depth", 0, 0, 1, 1)), _uniform_buffer(2, scene_buffer)],
 			_push([size.x, size.y, 0.0, 0.0]), size)
-	for mip in range(1, DEPTH_MIP_LEVELS):
-		var mip_size := buffers.get_texture_slice_size(CONTEXT, &"depth", mip)
-		var source_size := buffers.get_texture_slice_size(CONTEXT, &"depth", mip - 1)
+	for mip: int in range(1, DEPTH_MIP_LEVELS):
+		var mip_size: Vector2i = buffers.get_texture_slice_size(CONTEXT, &"depth", mip)
+		var source_size: Vector2i = buffers.get_texture_slice_size(CONTEXT, &"depth", mip - 1)
 		_dispatch("depth_mip", [
 			_image(0, buffers.get_texture_slice(CONTEXT, &"depth", 0, mip - 1, 1, 1)),
 			_image(1, buffers.get_texture_slice(CONTEXT, &"depth", 0, mip, 1, 1)),
@@ -208,17 +208,17 @@ func _render_callback(callback_type: int, render_data: RenderData) -> void:
 	# Ping-pong between the working textures; in MATERIALS mode the last pass
 	# writes the shared texture. Without denoising, one pass with a huge centre
 	# weight just rescales.
-	var passes := maxi(1, denoise_passes)
-	var blur_beta := 1.2 if denoise_passes > 0 else 1e4
-	var source := ao
-	var target := ao_pong
-	for i in passes:
-		var final_pass := i == passes - 1
+	var passes: int = maxi(1, denoise_passes)
+	var blur_beta: float = 1.2 if denoise_passes > 0 else 1e4
+	var source: RID = ao
+	var target: RID = ao_pong
+	for i: int in passes:
+		var final_pass: bool = i == passes - 1
 		if final_pass and apply_mode == ApplyMode.MATERIALS:
 			target = _shared
 		_dispatch("denoise", [_sampled(0, source), _sampled(1, edges), _image(2, target)],
 				_push([size.x, size.y, blur_beta, 1 if final_pass else 0, intensity, 0.0, 0.0, 0.0]), size)
-		var swap := source
+		var swap: RID = source
 		source = target
 		target = swap
 
@@ -235,7 +235,7 @@ func _ensure_textures(buffers: RenderSceneBuffersRD, size: Vector2i) -> void:
 	if buffers.has_texture(CONTEXT, &"depth") and buffers.get_texture_slice_size(CONTEXT, &"depth", 0) == size:
 		return
 	buffers.clear_context(CONTEXT)
-	var usage := RenderingDevice.TEXTURE_USAGE_SAMPLING_BIT | RenderingDevice.TEXTURE_USAGE_STORAGE_BIT | RenderingDevice.TEXTURE_USAGE_CAN_COPY_FROM_BIT
+	var usage: int = RenderingDevice.TEXTURE_USAGE_SAMPLING_BIT | RenderingDevice.TEXTURE_USAGE_STORAGE_BIT | RenderingDevice.TEXTURE_USAGE_CAN_COPY_FROM_BIT
 	_create_texture(buffers, &"depth", RenderingDevice.DATA_FORMAT_R32_SFLOAT, usage, size, DEPTH_MIP_LEVELS)
 	for texture_name: StringName in [&"ao", &"ao_pong", &"edges"]:
 		_create_texture(buffers, texture_name, RenderingDevice.DATA_FORMAT_R8_UNORM, usage, size, 1)
@@ -248,7 +248,7 @@ func _create_texture(buffers: RenderSceneBuffersRD, texture_name: StringName,
 		format: int, usage: int, size: Vector2i, mipmaps: int) -> void:
 	var args: Array = [CONTEXT, texture_name, format, usage,
 			RenderingDevice.TEXTURE_SAMPLES_1, size, 1, mipmaps, true]
-	var version := Engine.get_version_info()
+	var version: Dictionary = Engine.get_version_info()
 	if version["major"] > 4 or (version["major"] == 4 and version["minor"] >= 4):
 		args.append(false)
 	buffers.callv(&"create_texture", args)
@@ -259,7 +259,7 @@ func _create_texture(buffers: RenderSceneBuffersRD, texture_name: StringName,
 static func _ensure_shared(size: Vector2i) -> void:
 	if _shared.is_valid() and size.x <= _shared_size.x and size.y <= _shared_size.y:
 		return
-	var rd := RenderingServer.get_rendering_device()
+	var rd: RenderingDevice = RenderingServer.get_rendering_device()
 	if _shared != _published:
 		# Never published, so nothing reads it.
 		rd.free_rid(_shared)
@@ -319,7 +319,7 @@ static func _clear_published() -> void:
 ## Render thread: frees an effect's resources, and the shared texture with
 ## the last effect.
 static func _release(rids: Array) -> void:
-	var rd := RenderingServer.get_rendering_device()
+	var rd: RenderingDevice = RenderingServer.get_rendering_device()
 	for rid: RID in rids:
 		if rid.is_valid():
 			rd.free_rid(rid)
@@ -342,7 +342,7 @@ static func _release(rids: Array) -> void:
 
 
 func _dispatch(shader_name: String, uniforms: Array, push_constant: PackedByteArray, size: Vector2i) -> void:
-	var list := _rd.compute_list_begin()
+	var list: int = _rd.compute_list_begin()
 	_rd.compute_list_bind_compute_pipeline(list, _pipelines[shader_name])
 	_rd.compute_list_bind_uniform_set(list, UniformSetCacheRD.get_cache(_shaders[shader_name], 0, uniforms), 0)
 	_rd.compute_list_set_push_constant(list, push_constant, push_constant.size())
@@ -379,7 +379,7 @@ func _image(binding: int, texture: RID) -> RDUniform:
 func _push(values: Array) -> PackedByteArray:
 	var bytes := PackedByteArray()
 	bytes.resize(ceili(values.size() / 4.0) * 16)
-	for i in values.size():
+	for i: int in values.size():
 		if values[i] is int:
 			bytes.encode_s32(i * 4, values[i])
 		else:

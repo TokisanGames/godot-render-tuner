@@ -7,10 +7,10 @@ const MARKER_NAME := "ao_demo_frame"
 
 var _ao: GRTAOManager
 var _camera: GRTFlyCamera
-var _fps := 60.0
-var _gpu_ms := -1.0
-var _last_gpu_ns := -1.0
-var _refresh_timer := 0.0
+var _fps: float = 60.0
+var _gpu_ms: float = -1.0
+var _last_gpu_ns: float = -1.0
+var _refresh_timer: float = 0.0
 var _rd: RenderingDevice
 
 
@@ -48,14 +48,14 @@ func _poll_gpu() -> void:
 	# Track the maximum seen value: marker timestamps are absolute and
 	# monotonically increasing, so this is safe even if the buffer wraps.
 	_rd.capture_timestamp(MARKER_NAME)
-	var count := _rd.get_captured_timestamps_count()
-	var newest := -1.0
-	for i in count:
+	var count: int = _rd.get_captured_timestamps_count()
+	var newest: float = -1.0
+	for i: int in count:
 		if _rd.get_captured_timestamp_name(i) == MARKER_NAME:
 			newest = maxf(newest, float(_rd.get_captured_timestamp_gpu_time(i)))
 	if newest >= 0.0:
 		if _last_gpu_ns >= 0.0 and newest > _last_gpu_ns:
-			var frame_ms := (newest - _last_gpu_ns) / 1000000.0
+			var frame_ms: float = (newest - _last_gpu_ns) / 1000000.0
 			_gpu_ms = frame_ms if _gpu_ms < 0.0 else lerpf(_gpu_ms, frame_ms, 0.1)
 		_last_gpu_ns = newest
 
@@ -70,7 +70,7 @@ func _update_text() -> void:
 		lines.append("Mode: %s" % _ao.get_mode_name(_ao.get_mode()))
 	if _camera != null:
 		lines.append("FOV: %d" % roundi(_camera.fov))
-	var out := ""
-	for line in lines:
+	var out: String = ""
+	for line: String in lines:
 		out += line + "\n"
 	text = out.strip_edges()

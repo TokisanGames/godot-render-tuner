@@ -44,7 +44,7 @@ func _enter_tree() -> void:
 
 
 func _register() -> void:
-	var changed := false
+	var changed: bool = false
 	if str(ProjectSettings.get_setting("autoload/" + AUTOLOAD_NAME, "")) != AUTOLOAD_VALUE:
 		add_autoload_singleton(AUTOLOAD_NAME, AUTOLOAD_VALUE.trim_prefix("*"))
 		# add_autoload_singleton may store the path without the singleton
@@ -60,7 +60,7 @@ func _register() -> void:
 
 
 func _register_global(global_name: String) -> bool:
-	var setting := "shader_globals/" + global_name
+	var setting: String = "shader_globals/" + global_name
 	if not ProjectSettings.has_setting(setting):
 		ProjectSettings.set_setting(setting, {"type": "sampler2D", "value": WHITE_TEXTURE})
 	# New globals are only read from ProjectSettings at startup; also make

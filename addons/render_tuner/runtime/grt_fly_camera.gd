@@ -8,12 +8,12 @@ extends Camera3D
 
 signal fov_changed(fov: float)
 
-@export var base_speed := 7.0
-@export var fast_multiplier := 4.0
-@export var mouse_sensitivity := 0.0025
-@export var wheel_fov_step := 5.0
-@export var min_fov := 30.0
-@export var max_fov := 110.0
+@export var base_speed: float = 7.0
+@export var fast_multiplier: float = 4.0
+@export var mouse_sensitivity: float = 0.0025
+@export var wheel_fov_step: float = 5.0
+@export var min_fov: float = 30.0
+@export var max_fov: float = 110.0
 
 const DEFAULT_FOV := 75.0
 
@@ -25,12 +25,12 @@ const KEYS_UP: Array[Key] = [KEY_SPACE, KEY_E]
 const KEYS_DOWN: Array[Key] = [KEY_CTRL, KEY_Q]
 const KEY_FAST := KEY_SHIFT
 
-var _yaw := 0.0
-var _pitch := 0.0
+var _yaw: float = 0.0
+var _pitch: float = 0.0
 var _velocity := Vector3.ZERO
 var _home_transform := Transform3D()
-var _home_fov := 75.0
-var _has_home := false
+var _home_fov: float = 75.0
+var _has_home: bool = false
 
 
 func _ready() -> void:
@@ -112,14 +112,14 @@ func _physics_process(delta: float) -> void:
 	var move := Vector2(
 		_key_held(KEY_RIGHT) - _key_held(KEY_LEFT),
 		_key_held(KEY_BACK) - _key_held(KEY_FORWARD))
-	var dir := global_basis * Vector3(move.x, 0.0, move.y)
+	var dir: Vector3 = global_basis * Vector3(move.x, 0.0, move.y)
 	if _any_held(KEYS_UP):
 		dir += Vector3.UP
 	if _any_held(KEYS_DOWN):
 		dir += Vector3.DOWN
 	if dir.length_squared() > 1.0:
 		dir = dir.normalized()
-	var speed := base_speed
+	var speed: float = base_speed
 	if Input.is_physical_key_pressed(KEY_FAST):
 		speed *= fast_multiplier
 	_velocity = _velocity.lerp(dir * speed, 1.0 - exp(-9.0 * delta))

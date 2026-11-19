@@ -18,9 +18,9 @@ var _viewport: Viewport
 var _env: Environment
 var _sun: DirectionalLight3D
 
-var _has_smaa := false
-var _has_debanding := false
-var _has_contact_shadows := false
+var _has_smaa: bool = false
+var _has_debanding: bool = false
+var _has_contact_shadows: bool = false
 
 var _aa_schema: Array = []
 var _ssil_schema: Array = []
@@ -28,28 +28,28 @@ var _ssr_schema: Array = []
 var _contact_schema: Array = []
 var _quality_schema: Array = []
 ## Live state for the built-in effects' render cost (see set_quality).
-var _quality_state := {}
+var _quality_state: Dictionary = {}
 ## True while restore() loads saved state, so a boot restore does not look
 ## like a user edit to GRTConfig's save-on-change wiring.
-var _restoring := false
+var _restoring: bool = false
 ## Quality state is global renderer state with no getter, so seed it from
 ## ProjectSettings once. Later configure() calls only re-point the providers;
 ## otherwise a scene change would discard the user's quality tuning.
-var _seeded := false
+var _seeded: bool = false
 ## True after the first configure(); later configure() calls with a different
 ## environment/sun are host swaps that replay the applied values below.
-var _configured := false
+var _configured: bool = false
 ## Last values written to the environment ("ssil_*"/"ssr_*") and the sun
 ## ("shadow_contact_shadows_*"), replayed onto a replacement when the host
 ## swaps its WorldEnvironment or light after startup.
-var _env_values := {}
-var _contact_values := {}
+var _env_values: Dictionary = {}
+var _contact_values: Dictionary = {}
 
 
 func configure(viewport: Viewport, env: Environment, sun: DirectionalLight3D) -> void:
-	var env_changed := _env != null and env != _env
-	var sun_gone := _sun != null and not is_instance_valid(_sun)
-	var sun_changed := sun_gone or (_sun != null and sun != _sun)
+	var env_changed: bool = _env != null and env != _env
+	var sun_gone: bool = _sun != null and not is_instance_valid(_sun)
+	var sun_changed: bool = sun_gone or (_sun != null and sun != _sun)
 	_viewport = viewport
 	_env = env
 	_sun = sun if is_instance_valid(sun) else null
@@ -360,12 +360,12 @@ func set_section_value(section: String, key: String, value: Variant) -> void:
 
 ## Snapshot of every section's current values, for persistence.
 func serialize() -> Dictionary:
-	var out := {}
+	var out: Dictionary = {}
 	for section: String in SECTIONS:
-		var schema := get_section_schema(section)
+		var schema: Array = get_section_schema(section)
 		if schema.is_empty():
 			continue
-		var values := {}
+		var values: Dictionary = {}
 		for entry: Dictionary in schema:
 			values[entry["key"]] = get_section_value(section, entry["key"])
 		out[section] = values

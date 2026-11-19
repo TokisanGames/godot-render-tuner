@@ -19,8 +19,8 @@ const FILE_NAME := "grt_config.ini"
 const GLOBAL_SECTION := "global"
 
 var _config := ConfigFile.new()
-var _path := ""
-var _dirty := false
+var _path: String = ""
+var _dirty: bool = false
 
 
 func _init() -> void:
@@ -45,8 +45,8 @@ static func _detect_path() -> String:
 static func _res_writable() -> bool:
 	if not FileAccess.file_exists("res://project.godot"):
 		return false
-	var test := "res://" + FILE_NAME + ".write_test"
-	var file := FileAccess.open(test, FileAccess.WRITE)
+	var test: String = "res://" + FILE_NAME + ".write_test"
+	var file: FileAccess = FileAccess.open(test, FileAccess.WRITE)
 	if file == null:
 		return false
 	file.close()
@@ -103,7 +103,7 @@ func has_section(section: String) -> bool:
 func save() -> void:
 	if not _dirty:
 		return
-	var err := _config.save(_path)
+	var err: Error = _config.save(_path)
 	if err != OK:
 		# Keep dirty: the file may be locked (viewer/sync/AV); the next save
 		# retries instead of the change being lost.

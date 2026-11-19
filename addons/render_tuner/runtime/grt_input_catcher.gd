@@ -21,7 +21,7 @@ var config: GRTConfig
 var camera: GRTFlyCamera
 var ui_layer: CanvasLayer
 ## False when fly_camera is off: hotkeys still work, mouse look does not.
-var fly_enabled := true
+var fly_enabled: bool = true
 
 ## Wheel scroll distance, matching Godot's default for a control.
 const WHEEL_STEP := 64.0
@@ -86,7 +86,7 @@ func _route_node_wheel(target: Control, event: InputEventMouseButton) -> bool:
 	if target == null or not is_instance_valid(target) \
 			or not ui_layer.is_ancestor_of(target):
 		return false
-	var up := event.button_index == MOUSE_BUTTON_WHEEL_UP
+	var up: bool = event.button_index == MOUSE_BUTTON_WHEEL_UP
 	var node: Node = target
 	var slider: Slider = null
 	var scroll: ScrollContainer = null

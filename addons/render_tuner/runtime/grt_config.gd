@@ -50,18 +50,18 @@ const UI_LAYER_RECHECK := 2.0
 ## stand the node down: the game runs exactly as if the node were not in the
 ## scene (no pause, no capture, no hotkeys, no UI, no camera of ours), while
 ## saved grt_config.ini settings still apply to the game's own view.
-@export var takeover := true
+@export var takeover: bool = true
 ## Let the spawned camera fly. Turn off to keep it still at its starting pose.
-@export var fly_camera := true
-@export var show_panel := true
-@export var show_hud := true
+@export var fly_camera: bool = true
+@export var show_panel: bool = true
+@export var show_hud: bool = true
 ## AO mode set at startup when no saved config provides one. Disabled means
 ## "leave the scene's existing environment alone"; an environment that already
 ## has SSAO on is adopted as SSAO without changing its settings.
 @export var default_ao_mode: int = GRTAOManager.Mode.DISABLED
 ## Save setting changes to grt_config.ini as they happen. Tools turn this
 ## off to keep the project's ini untouched during verification runs.
-@export var persist := true
+@export var persist: bool = true
 
 ## Where the panel writes: all scenes (global) or overrides for this scene.
 var scope: int = Scope.GLOBAL
@@ -76,8 +76,8 @@ var environment: Environment
 var level_root: Node
 var panel: GRTPanel
 var hud: GRTOverlay
-var _mouse_captured := false
-var _save_queued := false
+var _mouse_captured: bool = false
+var _save_queued: bool = false
 ## The engine's built-in default theme, assigned to the panel and HUD roots.
 ## An empty Theme is not enough: theme lookups walk past themes that lack an
 ## item, so the game's project theme would still style everything. Assigning
@@ -92,9 +92,9 @@ var _attrs_source: CameraAttributes
 ## The camera that was active when this node woke up. A scripted one is game
 ## logic (a cutscene rig, typically) and must not seed the fly camera.
 var _initial_camera: Camera3D
-var _pose_seeded := false
-var _pose_catchup := POSE_CATCHUP_SECONDS
-var _ui_layer_recheck := UI_LAYER_RECHECK
+var _pose_seeded: bool = false
+var _pose_catchup: float = POSE_CATCHUP_SECONDS
+var _ui_layer_recheck: float = UI_LAYER_RECHECK
 ## The runtime autoload, resolved on first use. Falls back to a local
 ## instance if the autoload is absent (e.g. the plugin was disabled): the
 ## configurator keeps working with persistence, just without the startup
@@ -132,13 +132,13 @@ func _ready() -> void:
 		return
 	add_to_group("grt_config")
 
-	var grt := _get_grt()
+	var grt: GRTRuntime = _get_grt()
 	level_root = _scene_root()
 	environment = _resolve_environment()
 	sun = _resolve_sun()
 	# A plain Camera3D is a pose marker; a scripted one is game logic (player
 	# rig, cutscene, physical DOF camera) whose transform can be temporary.
-	var active := GRTRuntime.find_camera(level_root)
+	var active: Camera3D = GRTRuntime.find_camera(level_root)
 	_initial_camera = active
 	var pose_source: Camera3D = active if _is_pose_marker(active) else null
 	camera = _spawn_camera(pose_source)
@@ -178,7 +178,7 @@ func _ready() -> void:
 ## and unpause the tree once loading finishes. Without this, the game's camera
 ## renders and the panel/AO compositor drive a camera that is not on screen.
 func _process(delta: float) -> void:
-	var effective := _effective_camera()
+	var effective: Camera3D = _effective_camera()
 	if takeover:
 		if not get_tree().paused:
 			get_tree().paused = true
@@ -188,7 +188,7 @@ func _process(delta: float) -> void:
 			Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
 		_maybe_adopt_game_camera(delta)
 		if effective != null and is_instance_valid(effective):
-			var viewport := get_viewport()
+			var viewport: Viewport = get_viewport()
 			if viewport != null and viewport.get_camera_3d() != effective:
 				effective.make_current()
 	# Both modes: re-point providers when the host swaps its scene contents or
@@ -208,7 +208,7 @@ func _process(delta: float) -> void:
 func _effective_camera() -> Camera3D:
 	if takeover and camera != null and is_instance_valid(camera):
 		return camera
-	var viewport := get_viewport()
+	var viewport: Viewport = get_viewport()
 	return viewport.get_camera_3d() if viewport != null else null
 
 
@@ -218,7 +218,7 @@ func _stand_down() -> void:
 	level_root = _scene_root()
 	environment = _resolve_environment()
 	sun = _resolve_sun()
-	var grt := _get_grt()
+	var grt: GRTRuntime = _get_grt()
 	ao_manager = grt.ensure_ao_manager(environment, sun, _effective_camera(),
 			level_root)
 	render_options = grt.ensure_render_options(get_viewport(), environment, sun)
@@ -237,13 +237,13 @@ func _refresh_scene_refs() -> bool:
 		return false
 	if level_root == null or not is_instance_valid(level_root):
 		level_root = _scene_root()
-	var attrs_changed := _sync_camera_attributes()
-	var new_environment := _resolve_environment()
-	var new_sun := _resolve_sun()
-	var effective := _effective_camera()
+	var attrs_changed: bool = _sync_camera_attributes()
+	var new_environment: Environment = _resolve_environment()
+	var new_sun: DirectionalLight3D = _resolve_sun()
+	var effective: Camera3D = _effective_camera()
 	# The AO manager's camera must be the one actually rendering: ours in
 	# takeover, the game's current camera otherwise.
-	var camera_mine := ao_manager == null or ao_manager._camera == effective
+	var camera_mine: bool = ao_manager == null or ao_manager._camera == effective
 	if new_environment == environment and new_sun == sun and camera_mine:
 		return attrs_changed
 	environment = new_environment
@@ -275,10 +275,10 @@ func _resolve_environment() -> Environment:
 ## back to searching the whole viewport tree.
 func _resolve_sun() -> DirectionalLight3D:
 	if level_root != null and is_instance_valid(level_root):
-		var scene_sun := GRTRuntime.find_sun(level_root)
+		var scene_sun: DirectionalLight3D = GRTRuntime.find_sun(level_root)
 		if scene_sun != null:
 			return scene_sun
-	var viewport := get_viewport()
+	var viewport: Viewport = get_viewport()
 	if viewport == null:
 		return null
 	for node: Node in viewport.find_children("*", "DirectionalLight3D", true, false):
@@ -296,7 +296,7 @@ func _resolve_sun() -> DirectionalLight3D:
 func _sync_camera_attributes() -> bool:
 	if camera == null or not is_instance_valid(camera):
 		return false
-	var source := _find_world_attributes()
+	var source: CameraAttributes = _find_world_attributes()
 	if source == _attrs_source and (source == null) == (camera.attributes == null):
 		return false
 	_attrs_source = source
@@ -318,7 +318,7 @@ func _find_world_attributes() -> CameraAttributes:
 			var attrs: CameraAttributes = (node as WorldEnvironment).camera_attributes
 			if attrs != null:
 				return attrs
-	var viewport := get_viewport()
+	var viewport: Viewport = get_viewport()
 	if viewport == null:
 		return null
 	for node: Node in viewport.find_children("*", "WorldEnvironment", true, false):
@@ -407,13 +407,13 @@ func _build_ui() -> void:
 func _refresh_ui_layer() -> void:
 	if _ui_layer == null or not is_instance_valid(_ui_layer):
 		return
-	var root := get_tree().root
+	var root: Window = get_tree().root
 	# Input order: be the last root child so the catcher's _input runs before
 	# any game UI added after us (moving fires child_order_changed again, but
 	# only when the position actually changes, so this terminates).
 	if _ui_layer.get_index() != root.get_child_count() - 1:
 		root.move_child(_ui_layer, root.get_child_count() - 1)
-	var top := 0
+	var top: int = 0
 	# Game CanvasLayers are usually nested under the main scene, not direct
 	# children of the root, so scan the whole tree but only count layers in the
 	# root viewport (a layer inside a SubViewport cannot cover our UI).
@@ -450,10 +450,10 @@ func _maybe_adopt_game_camera(delta: float) -> void:
 			or not is_instance_valid(camera):
 		return
 	_pose_catchup -= delta
-	var viewport := get_viewport()
+	var viewport: Viewport = get_viewport()
 	if viewport == null:
 		return
-	var active := viewport.get_camera_3d()
+	var active: Camera3D = viewport.get_camera_3d()
 	if active == null or active == camera or active == _initial_camera \
 			or not is_instance_valid(active):
 		return
@@ -588,7 +588,7 @@ func handle_key(event: InputEvent) -> bool:
 		KEY_TAB:
 			var modes: Array[int] = ao_manager.available_modes
 			if modes.size() > 0:
-				var index := modes.find(ao_manager.get_mode())
+				var index: int = modes.find(ao_manager.get_mode())
 				ao_manager.set_mode(modes[(index + 1) % modes.size()])
 		_:
 			return false  # Not ours: let the (paused) game's autoloads see it.
@@ -626,7 +626,7 @@ func release_mouse() -> void:
 
 
 func _toggle_fullscreen() -> void:
-	var win := get_window()
+	var win: Window = get_window()
 	if win.mode == Window.MODE_FULLSCREEN or win.mode == Window.MODE_EXCLUSIVE_FULLSCREEN:
 		win.mode = Window.MODE_WINDOWED
 	else:
@@ -654,7 +654,7 @@ func _save() -> void:
 	_save_queued = false
 	if not persist or ao_manager == null or render_options == null:
 		return
-	var grt := _get_grt()
+	var grt: GRTRuntime = _get_grt()
 	if grt.store == null:
 		return
 	var section := GRTConfigStore.GLOBAL_SECTION

@@ -12,8 +12,8 @@ var _camera: Camera3D
 var _sun: DirectionalLight3D
 var _render_options: GRTRenderOptions
 ## The sun's rotation at setup time doubles as each slider's reset default.
-var _sun_home_azimuth := -32.0
-var _sun_home_elevation := 75.0
+var _sun_home_azimuth: float = -32.0
+var _sun_home_elevation: float = 75.0
 var _box: VBoxContainer
 var _modes_grid: GridContainer
 var _settings_box: VBoxContainer
@@ -24,8 +24,8 @@ var _light_box: VBoxContainer
 var _sun_azimuth: HSlider
 var _sun_elevation: HSlider
 var _mode_group := ButtonGroup.new()
-var _mode_buttons := {}  # mode -> Button
-var _toggle_checks := {}  # "textures"/"lighting"/"sky" -> CheckButton
+var _mode_buttons: Dictionary = {}  # mode -> Button
+var _toggle_checks: Dictionary = {}  # "textures"/"lighting"/"sky" -> CheckButton
 var _mode_hint: Label
 ## Refresh closures for the schema rows: {widget: Control, refresh: Callable}.
 ## Called (with invalid widgets pruned) whenever restored state arrives, so
@@ -34,7 +34,7 @@ var _row_refreshers: Array[Dictionary] = []
 ## While building the persistent render sections (AA / quality / SSIL / SSR /
 ## contact) their rows register refreshers; the AO mode rows don't (they are
 ## rebuilt wholesale on mode change / restore instead).
-var _persistent_rows := false
+var _persistent_rows: bool = false
 ## [header, content, separator] of the SSAO quality section, shown only while
 ## the built-in SSAO mode is active.
 var _ssao_section: Array = []
@@ -96,7 +96,7 @@ func setup(ao: GRTAOManager, camera: Camera3D, sun: DirectionalLight3D, render_o
 		render_options.state_restored.connect(_refresh_rows)
 
 	_add_separator()
-	var scene_content := _collapsible("Scene")
+	var scene_content: VBoxContainer = _collapsible("Scene")
 	_build_scene_toggles()
 	scene_content.add_child(_scene_box)
 	_build_camera_controls(scene_content)
@@ -105,7 +105,7 @@ func setup(ao: GRTAOManager, camera: Camera3D, sun: DirectionalLight3D, render_o
 	scene_content.add_child(_light_box)
 	_build_light_controls(_light_box)
 	_add_separator()
-	var ao_content := _collapsible("AO mode & settings")
+	var ao_content: VBoxContainer = _collapsible("AO mode & settings")
 	_build_mode_buttons()
 	ao_content.add_child(_modes_grid)
 	ao_content.add_child(_settings_box)
@@ -241,19 +241,19 @@ func _slider_row(parent: Container, label_text: String, slider: HSlider,
 	)
 	# The readout is updated together with the slider by row refreshers.
 	slider.set_meta("value_label", value_label)
-	var row := _add_row(parent, label_text, slider, value_label)
+	var row: HBoxContainer = _add_row(parent, label_text, slider, value_label)
 	_make_resettable(row, func() -> void: slider.value = default_value)
 	# While the mouse hovers a slider, the wheel adjusts it (and is consumed,
 	# so the panel doesn't scroll instead).
 	slider.gui_input.connect(func(event: InputEvent) -> void:
 		if event is InputEventMouseButton and event.pressed:
-			var direction := 0.0
+			var direction: float = 0.0
 			if event.button_index == MOUSE_BUTTON_WHEEL_UP:
 				direction = 1.0
 			elif event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
 				direction = -1.0
 			if direction != 0.0:
-				var wheel_step := maxf(slider.step, (slider.max_value - slider.min_value) * 0.01)
+				var wheel_step: float = maxf(slider.step, (slider.max_value - slider.min_value) * 0.01)
 				slider.value = clampf(slider.value + direction * wheel_step,
 						slider.min_value, slider.max_value)
 				get_viewport().set_input_as_handled()
@@ -270,7 +270,7 @@ func _toggle_row(parent: Container, label: String, getter: Callable, setter: Cal
 
 
 func _clear_children(node: Node) -> void:
-	for child in node.get_children():
+	for child: Node in node.get_children():
 		node.remove_child(child)
 		child.queue_free()
 
@@ -426,13 +426,13 @@ func _add_enum_row(parent: Container, entry: Dictionary, getter: Callable, sette
 	select.item_selected.connect(func(index: int) -> void:
 		setter.call(entry["key"], values[index])
 	)
-	var row := _add_row(parent, entry["label"], select)
+	var row: HBoxContainer = _add_row(parent, entry["label"], select)
 	_make_resettable(row, func() -> void:
 		select.select(default_index)
 		setter.call(entry["key"], values[default_index]))
 	_register_refresher(select, func() -> void:
 		var value: int = int(getter.call(entry["key"]))
-		var value_index := values.find(value)
+		var value_index: int = values.find(value)
 		select.select(value_index if value_index >= 0 else 0))
 
 
@@ -450,7 +450,7 @@ func _on_mode_changed(mode: int) -> void:
 func _update_ssao_section_visibility(mode: int) -> void:
 	if _ssao_section.is_empty():
 		return
-	var show := mode == GRTAOManager.Mode.SSAO
+	var show: bool = mode == GRTAOManager.Mode.SSAO
 	for node: Node in _ssao_section:
 		node.visible = show
 
@@ -563,7 +563,7 @@ func _build_aa_section() -> void:
 	var aa_schema: Array = _render_options.get_section_schema("aa")
 	if aa_schema.size() > 0:
 		_persistent_rows = true
-		var aa_box := _collapsible("Anti-aliasing")
+		var aa_box: VBoxContainer = _collapsible("Anti-aliasing")
 		_build_schema_section(aa_box, aa_schema,
 			_render_options.get_aa, _render_options.set_aa)
 		_persistent_rows = false
@@ -577,7 +577,7 @@ func _build_extra_sections() -> void:
 	if _render_options != null:
 		var quality_schema: Array = _render_options.get_section_schema("quality")
 		if quality_schema.size() > 0:
-			var pair := _collapsible_pair("SSAO quality (built-in)")
+			var pair: Array = _collapsible_pair("SSAO quality (built-in)")
 			var quality_box: VBoxContainer = pair[0]
 			_build_schema_section(quality_box, quality_schema,
 				_render_options.get_quality, _render_options.set_quality)
@@ -587,27 +587,27 @@ func _build_extra_sections() -> void:
 			hint.add_theme_font_size_override("font_size", 11)
 			hint.modulate = Color(1.0, 1.0, 1.0, 0.6)
 			quality_box.add_child(hint)
-			var sep := _add_separator()
+			var sep: HSeparator = _add_separator()
 			_ssao_section = [pair[1], quality_box, sep]
 			_update_ssao_section_visibility(_ao.get_mode())
 
 		var ssil_schema: Array = _render_options.get_section_schema("ssil")
 		if ssil_schema.size() > 0:
-			var ssil_box := _collapsible("SSIL")
+			var ssil_box: VBoxContainer = _collapsible("SSIL")
 			_build_schema_section(ssil_box, ssil_schema,
 				_render_options.get_ssil, _render_options.set_ssil)
 			_add_separator()
 
 		var ssr_schema: Array = _render_options.get_section_schema("ssr")
 		if ssr_schema.size() > 0:
-			var ssr_box := _collapsible("Screen-space reflections")
+			var ssr_box: VBoxContainer = _collapsible("Screen-space reflections")
 			_build_schema_section(ssr_box, ssr_schema,
 				_render_options.get_ssr, _render_options.set_ssr)
 			_add_separator()
 
 		var contact_schema: Array = _render_options.get_section_schema("contact")
 		if contact_schema.size() > 0:
-			var contact_box := _collapsible("Contact shadows (4.8+)")
+			var contact_box: VBoxContainer = _collapsible("Contact shadows (4.8+)")
 			_build_schema_section(contact_box, contact_schema,
 				_render_options.get_contact, _render_options.set_contact)
 			_add_separator()
@@ -615,7 +615,7 @@ func _build_extra_sections() -> void:
 	if not GRTAOManager.multi_bounce_supported():
 		_persistent_rows = false
 		return
-	var render_box := _collapsible("Rendering (4.8+)")
+	var render_box: VBoxContainer = _collapsible("Rendering (4.8+)")
 	var mb_check := CheckButton.new()
 	mb_check.focus_mode = Control.FOCUS_NONE
 	mb_check.button_pressed = _ao.is_multi_bounce_enabled()
@@ -641,8 +641,8 @@ func _build_module_note() -> void:
 	if missing.is_empty():
 		return
 	var note := Label.new()
-	var text := "Modules not installed: "
-	for i in missing.size():
+	var text: String = "Modules not installed: "
+	for i: int in missing.size():
 		if i > 0:
 			text += ", "
 		text += missing[i]
