@@ -32,14 +32,42 @@ var _quality_state := {}
 ## True while restore() loads saved state, so a boot restore does not look
 ## like a user edit to GRTConfig's save-on-change wiring.
 var _restoring := false
+## Quality state is global renderer state with no getter, so seed it from
+## ProjectSettings once. Later configure() calls only re-point the providers;
+## otherwise a scene change would discard the user's quality tuning.
+var _seeded := false
+## True after the first configure(); later configure() calls with a different
+## environment/sun are host swaps that replay the applied values below.
+var _configured := false
+## Last values written to the environment ("ssil_*"/"ssr_*") and the sun
+## ("shadow_contact_shadows_*"), replayed onto a replacement when the host
+## swaps its WorldEnvironment or light after startup.
+var _env_values := {}
+var _contact_values := {}
 
 
 func configure(viewport: Viewport, env: Environment, sun: DirectionalLight3D) -> void:
+	var env_changed := _env != null and env != _env
+	var sun_gone := _sun != null and not is_instance_valid(_sun)
+	var sun_changed := sun_gone or (_sun != null and sun != _sun)
 	_viewport = viewport
 	_env = env
-	_sun = sun
+	_sun = sun if is_instance_valid(sun) else null
 	_detect_features()
 	_build_schemas()
+	if not _seeded:
+		_seeded = true
+		_seed_quality_state()
+	if _configured and env_changed:
+		# Replay what was applied to the previous environment onto the
+		# replacement, so a host swap does not silently drop the tuning.
+		if _env != null:
+			for path: String in _env_values:
+				_env.set(path, _env_values[path])
+	if _configured and sun_changed and _sun != null:
+		for key: String in _contact_values:
+			_sun.set("shadow_contact_shadows_" + key, _contact_values[key])
+	_configured = true
 
 
 func _detect_features() -> void:
@@ -123,24 +151,6 @@ func _build_schemas() -> void:
 		]
 
 	# SSAO's live render-cost settings (RenderingServer.environment_set_ssao_quality).
-	var ssao_adaptive: float = ProjectSettings.get_setting("rendering/environment/ssao/adaptive_target", 0.5)
-	# (SSIL's state is seeded too — the SSIL section routes its quality keys
-	# through set_quality; only the schema moved.)
-	var ssil_adaptive: float = ProjectSettings.get_setting("rendering/environment/ssil/adaptive_target", 0.5)
-	_quality_state = {
-		"ssao_quality": ProjectSettings.get_setting("rendering/environment/ssao/quality", 2),
-		"ssao_half_size": ProjectSettings.get_setting("rendering/environment/ssao/half_size", true),
-		"ssao_blur_passes": ProjectSettings.get_setting("rendering/environment/ssao/blur_passes", 2),
-		"ssao_adaptive_target": ssao_adaptive,
-		"ssao_fadeout_from": ProjectSettings.get_setting("rendering/environment/ssao/fadeout_from", 50.0),
-		"ssao_fadeout_to": ProjectSettings.get_setting("rendering/environment/ssao/fadeout_to", 300.0),
-		"ssil_quality": ProjectSettings.get_setting("rendering/environment/ssil/quality", 2),
-		"ssil_half_size": ProjectSettings.get_setting("rendering/environment/ssil/half_size", true),
-		"ssil_blur_passes": ProjectSettings.get_setting("rendering/environment/ssil/blur_passes", 4),
-		"ssil_adaptive_target": ssil_adaptive,
-		"ssil_fadeout_from": ProjectSettings.get_setting("rendering/environment/ssil/fadeout_from", 50.0),
-		"ssil_fadeout_to": ProjectSettings.get_setting("rendering/environment/ssil/fadeout_to", 300.0),
-	}
 	_quality_schema = [
 		{"key": "ssao_quality", "label": "Quality", "type": "enum",
 			"options": ["Very Low", "Low", "Medium", "High", "Ultra"],
@@ -155,6 +165,27 @@ func _build_schemas() -> void:
 		{"key": "ssao_fadeout_to", "label": "Fade Out (m)", "type": "float",
 			"min": 0.0, "max": 1000.0, "step": 1.0, "default": 300.0},
 	]
+
+
+## Seeds the one state we cannot read back at runtime. The AA/SSIL/SSR/
+## contact rows read the viewport/environment/light live, so a host's existing
+## settings show up in the panel without any adoption step; the global quality
+## values live only in ProjectSettings.
+func _seed_quality_state() -> void:
+	_quality_state = {
+		"ssao_quality": ProjectSettings.get_setting("rendering/environment/ssao/quality", 2),
+		"ssao_half_size": ProjectSettings.get_setting("rendering/environment/ssao/half_size", true),
+		"ssao_blur_passes": ProjectSettings.get_setting("rendering/environment/ssao/blur_passes", 2),
+		"ssao_adaptive_target": ProjectSettings.get_setting("rendering/environment/ssao/adaptive_target", 0.5),
+		"ssao_fadeout_from": ProjectSettings.get_setting("rendering/environment/ssao/fadeout_from", 50.0),
+		"ssao_fadeout_to": ProjectSettings.get_setting("rendering/environment/ssao/fadeout_to", 300.0),
+		"ssil_quality": ProjectSettings.get_setting("rendering/environment/ssil/quality", 2),
+		"ssil_half_size": ProjectSettings.get_setting("rendering/environment/ssil/half_size", true),
+		"ssil_blur_passes": ProjectSettings.get_setting("rendering/environment/ssil/blur_passes", 4),
+		"ssil_adaptive_target": ProjectSettings.get_setting("rendering/environment/ssil/adaptive_target", 0.5),
+		"ssil_fadeout_from": ProjectSettings.get_setting("rendering/environment/ssil/fadeout_from", 50.0),
+		"ssil_fadeout_to": ProjectSettings.get_setting("rendering/environment/ssil/fadeout_to", 300.0),
+	}
 
 
 func has_section(section: String) -> bool:
@@ -188,6 +219,8 @@ func get_section_schema(section: String) -> Array:
 
 
 func get_aa(key: String) -> Variant:
+	if _viewport == null:
+		return null
 	match key:
 		"msaa_3d":
 			return int(_viewport.msaa_3d)
@@ -201,6 +234,8 @@ func get_aa(key: String) -> Variant:
 
 
 func set_aa(key: String, value: Variant) -> void:
+	if _viewport == null:
+		return
 	match key:
 		"msaa_3d":
 			_viewport.msaa_3d = int(value)
@@ -223,6 +258,8 @@ const SSIL_QUALITY_KEYS := ["quality", "half_size", "blur_passes",
 func get_ssil(key: String) -> Variant:
 	if SSIL_QUALITY_KEYS.has(key):
 		return get_quality("ssil_" + key)
+	if _env == null:
+		return null
 	return _env.get("ssil_" + key)
 
 
@@ -230,31 +267,40 @@ func set_ssil(key: String, value: Variant) -> void:
 	if SSIL_QUALITY_KEYS.has(key):
 		set_quality("ssil_" + key, value)
 		return
+	if _env == null:
+		return
 	_env.set("ssil_" + key, value)
+	_env_values["ssil_" + key] = value
 	if not _restoring:
 		settings_changed.emit()
 
 
 func get_ssr(key: String) -> Variant:
+	if _env == null:
+		return null
 	return _env.get("ssr_" + key)
 
 
 func set_ssr(key: String, value: Variant) -> void:
+	if _env == null:
+		return
 	_env.set("ssr_" + key, value)
+	_env_values["ssr_" + key] = value
 	if not _restoring:
 		settings_changed.emit()
 
 
 func get_contact(key: String) -> Variant:
-	if _sun == null:
+	if not is_instance_valid(_sun):
 		return null
 	return _sun.get("shadow_contact_shadows_" + key)
 
 
 func set_contact(key: String, value: Variant) -> void:
-	if _sun == null:
+	if not is_instance_valid(_sun):
 		return
 	_sun.set("shadow_contact_shadows_" + key, value)
+	_contact_values[key] = value
 	if not _restoring:
 		settings_changed.emit()
 

@@ -18,6 +18,9 @@ var _box: VBoxContainer
 var _modes_grid: GridContainer
 var _settings_box: VBoxContainer
 var _scene_box: VBoxContainer
+## Holds the sun sliders so they can be created later if the host replaces its
+## light after the panel was built.
+var _light_box: VBoxContainer
 var _sun_azimuth: HSlider
 var _sun_elevation: HSlider
 var _mode_group := ButtonGroup.new()
@@ -81,11 +84,11 @@ func _ready() -> void:
 func setup(ao: GRTAOManager, camera: Camera3D, sun: DirectionalLight3D, render_options: GRTRenderOptions) -> void:
 	_ao = ao
 	_camera = camera
-	_sun = sun
+	_sun = sun if is_instance_valid(sun) else null
 	_render_options = render_options
-	if sun != null:
-		_sun_home_azimuth = sun.rotation_degrees.y
-		_sun_home_elevation = -sun.rotation_degrees.x
+	if _sun != null:
+		_sun_home_azimuth = _sun.rotation_degrees.y
+		_sun_home_elevation = -_sun.rotation_degrees.x
 	ao.mode_changed.connect(_on_mode_changed)
 	ao.feature_state_changed.connect(_refresh_toggles)
 	ao.state_restored.connect(_on_ao_restored)
@@ -97,7 +100,10 @@ func setup(ao: GRTAOManager, camera: Camera3D, sun: DirectionalLight3D, render_o
 	_build_scene_toggles()
 	scene_content.add_child(_scene_box)
 	_build_camera_controls(scene_content)
-	_build_light_controls(scene_content)
+	_light_box = VBoxContainer.new()
+	_light_box.add_theme_constant_override("separation", 4)
+	scene_content.add_child(_light_box)
+	_build_light_controls(_light_box)
 	_add_separator()
 	var ao_content := _collapsible("AO mode & settings")
 	_build_mode_buttons()
@@ -496,7 +502,9 @@ func _build_camera_controls(parent: Container) -> void:
 
 
 func _build_light_controls(parent: Container) -> void:
-	if _sun == null:
+	# Already built, or no usable light yet (a host may add or replace it after
+	# this panel is created; retarget_sun() fills the rows in then).
+	if _sun_azimuth != null or not is_instance_valid(_sun):
 		return
 	_sun_azimuth = HSlider.new()
 	_sun_azimuth.min_value = -90.0
@@ -520,8 +528,29 @@ func _build_light_controls(parent: Container) -> void:
 		func(_value: float) -> void: _update_sun())
 
 
+## Points the sun rows at a replacement light. A host may free and rebuild its
+## lighting (Sky3D or otherwise) after startup, in whatever arrangement it
+## uses; the panel keeps working instead of holding a dangling reference.
+func retarget_sun(sun: DirectionalLight3D) -> void:
+	if not is_instance_valid(sun):
+		sun = null
+	if sun == _sun:
+		return
+	_sun = sun
+	if sun == null:
+		return
+	_sun_home_azimuth = sun.rotation_degrees.y
+	_sun_home_elevation = -sun.rotation_degrees.x
+	if _sun_azimuth == null:
+		if _light_box != null:
+			_build_light_controls(_light_box)
+		return
+	_sun_azimuth.set_value_no_signal(sun.rotation_degrees.y)
+	_sun_elevation.set_value_no_signal(-sun.rotation_degrees.x)
+
+
 func _update_sun() -> void:
-	if _sun != null:
+	if is_instance_valid(_sun):
 		_sun.rotation_degrees = Vector3(-_sun_elevation.value, _sun_azimuth.value, 0.0)
 
 
