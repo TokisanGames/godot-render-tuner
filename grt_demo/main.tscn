@@ -1,0 +1,82 @@
+[gd_scene format=3 uid="uid://d0o8omcud6i0x"]
+
+[ext_resource type="Script" uid="uid://byuvi2m8gp6ig" path="res://addons/render_tuner/runtime/grt_fly_camera.gd" id="1_fly"]
+[ext_resource type="Script" uid="uid://d1bxpuhpj4weg" path="res://addons/render_tuner/runtime/grt_config.gd" id="2_config"]
+[ext_resource type="PackedScene" uid="uid://cf8qpxkf57kdb" path="res://grt_demo/assets/stress_corner.tscn" id="4_o6na8"]
+[ext_resource type="Shader" uid="uid://5yvr7l8gl7ue" path="res://addons/render_tuner/extras/materials/ao_demo_material.gdshader" id="5_shader"]
+[ext_resource type="Texture2D" uid="uid://db8tnp2ql6jkj" path="res://grt_demo/assets/sponza/textures/5823059166183034438.jpg" id="6_floor"]
+
+[sub_resource type="ProceduralSkyMaterial" id="sky_mat"]
+sky_top_color = Color(0.24, 0.41, 0.68, 1)
+sky_horizon_color = Color(0.68, 0.72, 0.78, 1)
+ground_bottom_color = Color(0.12, 0.12, 0.13, 1)
+ground_horizon_color = Color(0.62, 0.65, 0.7, 1)
+
+[sub_resource type="Sky" id="sky"]
+sky_material = SubResource("sky_mat")
+
+[sub_resource type="Environment" id="env"]
+background_mode = 2
+sky = SubResource("sky")
+ambient_light_source = 3
+tonemap_mode = 3
+
+[sub_resource type="ShaderMaterial" id="ground_mat"]
+render_priority = 0
+shader = ExtResource("5_shader")
+shader_parameter/albedo = Color(0.85, 0.85, 0.85, 1)
+shader_parameter/albedo_texture = ExtResource("6_floor")
+shader_parameter/use_albedo_texture = true
+shader_parameter/uv_scale = 40.0
+shader_parameter/roughness = 0.9
+shader_parameter/ao_light_affect = 1.0
+
+[sub_resource type="PlaneMesh" id="ground_mesh"]
+material = SubResource("ground_mat")
+size = Vector2(160, 160)
+
+[node name="Main" type="Node3D" unique_id=2048484767]
+
+[node name="WorldEnvironment" type="WorldEnvironment" parent="." unique_id=391812204]
+environment = SubResource("env")
+
+[node name="Sun" type="DirectionalLight3D" parent="." unique_id=1855992173]
+transform = Transform3D(0.848048, 0.511863, -0.137153, 0, 0.258819, 0.965926, 0.529919, -0.819152, 0.219491, 0, 0, 0)
+light_color = Color(1, 0.96, 0.9, 1)
+light_energy = 2.6
+shadow_enabled = true
+directional_shadow_max_distance = 150.0
+
+[node name="FillLight" type="OmniLight3D" parent="." unique_id=643738004]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 6, 0)
+light_color = Color(1, 0.85, 0.7, 1)
+light_energy = 3.0
+omni_range = 14.0
+
+[node name="FillLight2" type="OmniLight3D" parent="." unique_id=1070037397]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 6, 8)
+light_color = Color(0.8, 0.9, 1, 1)
+light_energy = 2.0
+omni_range = 12.0
+
+[node name="FillLight3" type="OmniLight3D" parent="." unique_id=1858089951]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 6, -8)
+light_color = Color(0.8, 0.9, 1, 1)
+light_energy = 2.0
+omni_range = 12.0
+
+[node name="Level" type="Node3D" parent="." unique_id=1997545777]
+
+[node name="Ground" type="MeshInstance3D" parent="Level" unique_id=736709675]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.05, 0)
+mesh = SubResource("ground_mesh")
+
+[node name="StressCorner" parent="Level" unique_id=2107402793 instance=ExtResource("4_o6na8")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 9, 0, 21)
+
+[node name="FlyCamera" type="Camera3D" parent="." unique_id=1113912865]
+transform = Transform3D(0, 0, -1, 0, 1, 0, 1, 0, 0, 0, 1.7, 0)
+script = ExtResource("1_fly")
+
+[node name="GRTConfig" type="Node" parent="." unique_id=598460041]
+script = ExtResource("2_config")

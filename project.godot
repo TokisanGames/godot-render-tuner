@@ -1,0 +1,58 @@
+; Engine configuration file.
+; It's best edited using the editor UI and not directly,
+; since the parameters that go here are not all obvious.
+;
+; Format:
+;   [section] ; section goes between []
+;   param=value ; assign values to parameters
+
+config_version=5
+
+[animation]
+
+compatibility/default_parent_skeleton_in_mesh_instance_3d=true
+
+[application]
+
+config/name="Godot Render Tuner"
+run/main_scene="res://grt_demo/main.tscn"
+config/features=PackedStringArray("4.7", "Forward Plus")
+config/icon="res://icon.svg"
+
+[autoload]
+
+GRT="*res://addons/render_tuner/runtime/grt_runtime.gd"
+
+[display]
+
+window/size/viewport_width=1600
+window/size/viewport_height=900
+window/stretch/mode="canvas_items"
+window/stretch/aspect="expand"
+
+[editor_plugins]
+
+enabled=PackedStringArray("res://addons/render_tuner/plugin.cfg")
+
+[physics]
+
+3d/physics_engine="Jolt Physics"
+
+[rendering]
+
+environment/ssao/quality=3
+environment/ssao/half_size=false
+environment/ssil/quality=3
+environment/ssil/half_size=false
+lights_and_shadows/multi_bounce_occlusion/enabled=true
+
+[shader_globals]
+
+cortao_texture={
+"type": "sampler2D",
+"value": "res://addons/render_tuner/shared/white.png"
+}
+xe_gtao_texture={
+"type": "sampler2D",
+"value": "res://addons/render_tuner/shared/white.png"
+}
