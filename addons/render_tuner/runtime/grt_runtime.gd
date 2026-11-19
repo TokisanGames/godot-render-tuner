@@ -119,7 +119,16 @@ func _apply_for_scene(scene: Node) -> void:
 		return
 	var sun := find_sun(scene)
 	var options := ensure_render_options(scene.get_viewport(), env, sun)
-	var manager := ensure_ao_manager(env, sun, find_camera(scene),
+	# An active configurator owns the rendering camera: the AO compositor
+	# effects must live on its fly camera, not on whichever camera happens to
+	# be current when this applier runs (a game can switch cameras later).
+	var camera := find_camera(scene)
+	for node: Node in scene.get_tree().get_nodes_in_group("grt_config"):
+		var config := node as GRTConfig
+		if config != null and config.camera != null:
+			camera = config.camera
+			break
+	var manager := ensure_ao_manager(env, sun, camera,
 			scene_section_root(scene))
 	var section := GRTConfigStore.scene_section_for(scene)
 	# Global first, then the scene's section overrides per key.
