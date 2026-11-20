@@ -1,11 +1,11 @@
-class_name GRTInputCatcher
+class_name GRTInputShim
 extends Node
 ## Root-level input shim for the tuner session. The tuner's UI lives in a root
 ## CanvasLayer so it draws above a game that renders through a SubViewport;
 ## this node rides alongside it because a node inside that SubViewport does
 ## not see events the root UI already consumed.
 ##
-## The runtime keeps this layer as the second-to-last root child (right before
+## The autoload keeps this layer as the second-to-last root child (right before
 ## the autoload itself), and _input propagates in
 ## reverse tree order, so this node's _input runs before the game's own
 ## _input handlers — a host UI commonly consumes the wheel (for map zoom, for

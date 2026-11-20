@@ -389,7 +389,7 @@ func _push(values: Array) -> PackedByteArray:
 
 # --- AO demo integration (added by the test-ao project; not upstream) ------
 # Exposes the effect's settings through the schema-driven UI contract of
-# src/ao_manager.gd. Upstream behaviour is unchanged.
+# src/effects/grt_effects.gd. Upstream behaviour is unchanged.
 
 ## Schema for the AO demo UI: type is "float", "int", "bool" or "enum"
 ## (with "options" as the display names, in enum value order).

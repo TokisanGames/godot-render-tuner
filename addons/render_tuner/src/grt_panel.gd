@@ -1,13 +1,14 @@
 class_name GRTPanel
 extends PanelContainer
 ## Right-hand settings panel. The AO mode section is generated from
-## GRTAOManager.get_mode_schema(); scene/camera/light rows are static. Modes from
+## GRTEffects.get_mode_schema(); scene/camera/light rows are static. Modes from
 ## missing optional modules are not shown. Clicking a slider's label resets it
 ## to its default value.
 
 const DEFAULT_FOV := 75.0
 
-var _ao: GRTAOManager
+var _effects: GRTEffects
+var _toggles: GRTSceneToggles
 var _camera: Camera3D
 var _sun: DirectionalLight3D
 var _render_options: GRTRenderOptions
@@ -110,17 +111,19 @@ func _ready() -> void:
 	_scene_box.add_theme_constant_override("separation", 4)
 
 
-func setup(ao: GRTAOManager, camera: Camera3D, sun: DirectionalLight3D, render_options: GRTRenderOptions) -> void:
-	_ao = ao
+func setup(effects: GRTEffects, toggles: GRTSceneToggles, camera: Camera3D, sun: DirectionalLight3D, render_options: GRTRenderOptions) -> void:
+	_effects = effects
+	_toggles = toggles
 	_camera = camera
 	_sun = sun if is_instance_valid(sun) else null
 	_render_options = render_options
 	if _sun != null:
 		_sun_home_azimuth = _sun.rotation_degrees.y
 		_sun_home_elevation = -_sun.rotation_degrees.x
-	ao.mode_changed.connect(_on_mode_changed)
-	ao.feature_state_changed.connect(_refresh_toggles)
-	ao.state_restored.connect(_on_ao_restored)
+	effects.mode_changed.connect(_on_mode_changed)
+	toggles.feature_state_changed.connect(_refresh_toggles)
+	effects.state_restored.connect(_on_effects_restored)
+	toggles.state_restored.connect(_refresh_toggles)
 	if render_options != null:
 		render_options.state_restored.connect(_refresh_rows)
 
@@ -148,19 +151,19 @@ func setup(ao: GRTAOManager, camera: Camera3D, sun: DirectionalLight3D, render_o
 	_build_extra_sections()
 	_build_module_note()
 
-	_on_mode_changed(ao.get_mode())
+	_on_mode_changed(effects.get_mode())
 
 
-## Hands the panel its session: brands the title with the runtime version,
+## Hands the panel its session: brands the title with the autoload version,
 ## adds the X close target, the Tuner settings section (top of the panel) and
 ## the keyboard-command footer. Called by GRTTuner right after setup().
 func setup_tuner(tuner: GRTTuner) -> void:
 	_tuner = tuner
-	_title_label.text = "Godot Render Tuner - " + _tuner.runtime.version
+	_title_label.text = "Godot Render Tuner - " + _tuner.autoload.version
 	_close_button.visible = true
 	# The hotkey button follows meta changes (e.g. a programmatic rebind); the
 	# key and its modifiers arrive as separate writes, so refresh on both.
-	_tuner.runtime.tuner_meta_changed.connect(func(key: String) -> void:
+	_tuner.autoload.tuner_meta_changed.connect(func(key: String) -> void:
 		if key == "hotkey_key" or key == "hotkey_mods":
 			refresh_hotkey_label()
 	)
@@ -174,8 +177,8 @@ func setup_tuner(tuner: GRTTuner) -> void:
 	# Save scope first, then the startup/persistence options.
 	settings_content.add_child(_tuner._build_scope_selector())
 	var apply_check: CheckButton = _toggle_row(settings_content, "Load environment settings at start",
-		func() -> bool: return _tuner.runtime.meta_get("apply_at_start", true),
-		func(on: bool) -> void: _tuner.runtime.set_tuner_meta("apply_at_start", on))
+		func() -> bool: return _tuner.autoload.meta_get("apply_at_start", true),
+		func(on: bool) -> void: _tuner.autoload.set_tuner_meta("apply_at_start", on))
 	apply_check.tooltip_text = "Off: grt_config.ini is not applied on boot or " \
 			+ "scene change. The scene's own environment is still read so the " \
 			+ "panel mirrors it."
@@ -183,12 +186,12 @@ func setup_tuner(tuner: GRTTuner) -> void:
 		func() -> bool: return _tuner.persist,
 		func(on: bool) -> void:
 			_tuner.persist = on
-			_tuner.runtime.set_tuner_meta("persist", on))
+			_tuner.autoload.set_tuner_meta("persist", on))
 	persist_check.tooltip_text = "When off, changes last only for this session " \
 			+ "(testing) and nothing is written to grt_config.ini."
 	var export_check: CheckButton = _toggle_row(settings_content, "Overlay in exported game",
-		func() -> bool: return _tuner.runtime.meta_get("overlay_in_export", false),
-		func(on: bool) -> void: _tuner.runtime.set_tuner_meta("overlay_in_export", on))
+		func() -> bool: return _tuner.autoload.meta_get("overlay_in_export", false),
+		func(on: bool) -> void: _tuner.autoload.set_tuner_meta("overlay_in_export", on))
 	export_check.tooltip_text = "Allows the overlay hotkey to work in exported " \
 			+ "builds. Off by default for shipping."
 	_hotkey_button = Button.new()
@@ -219,9 +222,9 @@ func setup_tuner(tuner: GRTTuner) -> void:
 	_box.add_child(keys)
 
 
-## The bound hotkey key (physical keycode int) from the runtime meta.
+## The bound hotkey key (physical keycode int) from the autoload meta.
 func _hotkey_key() -> int:
-	return int(_tuner.runtime.meta_get("hotkey_key", KEY_QUOTELEFT))
+	return int(_tuner.autoload.meta_get("hotkey_key", KEY_QUOTELEFT))
 
 
 ## Human-readable key name: the raw character for printable ASCII keys
@@ -236,7 +239,7 @@ func _hotkey_suffix() -> String:
 
 ## Full combo label from the stored modifier mask, e.g. "Alt+`".
 func _hotkey_text() -> String:
-	var mods: int = int(_tuner.runtime.meta_get("hotkey_mods", 2))
+	var mods: int = int(_tuner.autoload.meta_get("hotkey_mods", 2))
 	var text: String = ""
 	if mods & 1:
 		text += "Ctrl+"
@@ -421,24 +424,24 @@ func _clear_children(node: Node) -> void:
 
 
 func _build_mode_buttons() -> void:
-	for mode: int in _ao.available_modes:
+	for mode: int in _effects.available_modes:
 		var button := Button.new()
-		var position: int = _ao.available_modes.find(mode)
+		var position: int = _effects.available_modes.find(mode)
 		# Keys 1-4 select modes positionally; show that on the button.
-		button.text = _ao.get_mode_name(mode) if position > 3 \
-				else "(%d) %s" % [position + 1, _ao.get_mode_name(mode)]
+		button.text = _effects.get_mode_name(mode) if position > 3 \
+				else "(%d) %s" % [position + 1, _effects.get_mode_name(mode)]
 		button.toggle_mode = true
 		button.button_group = _mode_group
 		button.focus_mode = Control.FOCUS_NONE
 		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		button.pressed.connect(func() -> void: _ao.set_mode(mode))
+		button.pressed.connect(func() -> void: _effects.set_mode(mode))
 		_modes_grid.add_child(button)
 		_mode_buttons[mode] = button
 
 
 func _rebuild_settings_box() -> void:
 	_clear_children(_settings_box)
-	var schema: Array = _ao.get_mode_schema(_ao.get_mode())
+	var schema: Array = _effects.get_mode_schema(_effects.get_mode())
 	if schema.is_empty():
 		var empty := Label.new()
 		empty.text = "No parameters for this mode."
@@ -447,8 +450,8 @@ func _rebuild_settings_box() -> void:
 		_settings_box.add_child(empty)
 		return
 	_build_schema_section(_settings_box, schema,
-		func(key: String) -> Variant: return _ao.get_setting(_ao.get_mode(), key),
-		func(key: String, value: Variant) -> void: _ao.apply_setting(_ao.get_mode(), key, value))
+		func(key: String) -> Variant: return _effects.get_setting(_effects.get_mode(), key),
+		func(key: String, value: Variant) -> void: _effects.apply_setting(_effects.get_mode(), key, value))
 
 
 ## Generic schema section renderer: works for AO modes (via the manager) and
@@ -495,8 +498,8 @@ func _update_value_label(slider: HSlider) -> void:
 ## After a manager restore: refresh the mode buttons (a boot restore no
 ## longer emits mode_changed), the scene toggles, and rebuild the mode
 ## settings rows from the live state.
-func _on_ao_restored() -> void:
-	_on_mode_changed(_ao.get_mode())
+func _on_effects_restored() -> void:
+	_on_mode_changed(_effects.get_mode())
 	_refresh_toggles()
 
 
@@ -587,7 +590,7 @@ func _on_mode_changed(mode: int) -> void:
 	_rebuild_settings_box()
 	_update_ssao_section_visibility(mode)
 	if _mode_hint != null:
-		_mode_hint.text = _ao.get_mode_hint(mode) if _ao != null else ""
+		_mode_hint.text = _effects.get_mode_hint(mode) if _effects != null else ""
 		_mode_hint.visible = not _mode_hint.text.is_empty()
 
 
@@ -595,7 +598,7 @@ func _on_mode_changed(mode: int) -> void:
 func _update_ssao_section_visibility(mode: int) -> void:
 	if _ssao_section.is_empty():
 		return
-	var show: bool = mode == GRTAOManager.Mode.SSAO
+	var show: bool = mode == GRTEffects.Mode.SSAO
 	for node: Node in _ssao_section:
 		node.visible = show
 
@@ -605,22 +608,22 @@ func _update_ssao_section_visibility(mode: int) -> void:
 
 func _build_scene_toggles() -> void:
 	_toggle_checks["textures"] = _toggle_row(_scene_box, "(T)extures",
-		func() -> bool: return not _ao.is_textures_off(),
-		func(on: bool) -> void: _ao.set_textures_off(not on))
+		func() -> bool: return not _toggles.is_textures_off(),
+		func(on: bool) -> void: _toggles.set_textures_off(not on))
 	_toggle_checks["lighting"] = _toggle_row(_scene_box, "(L)ighting",
-		func() -> bool: return not _ao.is_lighting_off(),
-		func(on: bool) -> void: _ao.set_lighting_off(not on))
+		func() -> bool: return not _toggles.is_lighting_off(),
+		func(on: bool) -> void: _toggles.set_lighting_off(not on))
 	_toggle_checks["sky"] = _toggle_row(_scene_box, "S(k)y",
-		func() -> bool: return not _ao.is_sky_off(),
-		func(on: bool) -> void: _ao.set_sky_off(not on))
+		func() -> bool: return not _toggles.is_sky_off(),
+		func(on: bool) -> void: _toggles.set_sky_off(not on))
 
 
 func _refresh_toggles() -> void:
-	if _ao == null:
+	if _toggles == null:
 		return
-	(_toggle_checks["textures"] as CheckButton).set_pressed_no_signal(not _ao.is_textures_off())
-	(_toggle_checks["lighting"] as CheckButton).set_pressed_no_signal(not _ao.is_lighting_off())
-	(_toggle_checks["sky"] as CheckButton).set_pressed_no_signal(not _ao.is_sky_off())
+	(_toggle_checks["textures"] as CheckButton).set_pressed_no_signal(not _toggles.is_textures_off())
+	(_toggle_checks["lighting"] as CheckButton).set_pressed_no_signal(not _toggles.is_lighting_off())
+	(_toggle_checks["sky"] as CheckButton).set_pressed_no_signal(not _toggles.is_sky_off())
 
 
 func _build_camera_controls(parent: Container) -> void:
@@ -734,7 +737,7 @@ func _build_extra_sections() -> void:
 			quality_box.add_child(hint)
 			var sep: HSeparator = _add_separator()
 			_ssao_section = [pair[1], quality_box, sep]
-			_update_ssao_section_visibility(_ao.get_mode())
+			_update_ssao_section_visibility(_effects.get_mode())
 
 		var ssil_schema: Array = _render_options.get_section_schema("ssil")
 		if ssil_schema.size() > 0:
@@ -757,19 +760,19 @@ func _build_extra_sections() -> void:
 				_render_options.get_contact, _render_options.set_contact)
 			_add_separator()
 
-	if not GRTAOManager.multi_bounce_supported():
+	if not GRTEffects.multi_bounce_supported():
 		_persistent_rows = false
 		return
 	var render_box: VBoxContainer = _collapsible("Rendering (4.8+)")
 	var mb_check := CheckButton.new()
 	mb_check.focus_mode = Control.FOCUS_NONE
-	mb_check.button_pressed = _ao.is_multi_bounce_enabled()
+	mb_check.button_pressed = _effects.is_multi_bounce_enabled()
 	mb_check.toggled.connect(func(on: bool) -> void:
-		_ao.set_multi_bounce_enabled(on)
+		_effects.set_multi_bounce_enabled(on)
 	)
 	_add_row(render_box, "Multi-bounce AO", mb_check)
 	_register_refresher(mb_check, func() -> void:
-		mb_check.set_pressed_no_signal(_ao.is_multi_bounce_enabled()))
+		mb_check.set_pressed_no_signal(_effects.is_multi_bounce_enabled()))
 	var hint := Label.new()
 	hint.text = "Project setting; restart required."
 	hint.add_theme_font_size_override("font_size", 11)
@@ -780,9 +783,9 @@ func _build_extra_sections() -> void:
 
 func _build_module_note() -> void:
 	var missing: Array[String] = []
-	for mode: int in [GRTAOManager.Mode.XEGTAO, GRTAOManager.Mode.CORTAO]:
-		if not _ao.available_modes.has(mode):
-			missing.append(_ao.get_mode_name(mode))
+	for mode: int in [GRTEffects.Mode.XEGTAO, GRTEffects.Mode.CORTAO]:
+		if not _effects.available_modes.has(mode):
+			missing.append(_effects.get_mode_name(mode))
 	if missing.is_empty():
 		return
 	var note := Label.new()

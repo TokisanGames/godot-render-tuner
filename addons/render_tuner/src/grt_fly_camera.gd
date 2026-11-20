@@ -31,11 +31,94 @@ var _velocity := Vector3.ZERO
 var _home_transform := Transform3D()
 var _home_fov: float = 75.0
 var _has_home: bool = false
+## The camera attributes the inherited copy was made from, so a host that
+## swaps its WorldEnvironment (and its attributes) gets re-synced.
+var _attrs_source: CameraAttributes
 
 
 func _ready() -> void:
 	# YXZ so rotation = (pitch, yaw, 0) behaves like a proper FPS rig.
 	rotation_order = EulerOrder.EULER_ORDER_YXZ
+
+
+## Spawns a session camera next to the source camera's viewport. The scene's
+## active camera is only read for a starting pose, never reparented or
+## reconfigured: that keeps cameras with custom scripts out of GRT's type
+## assumptions. A SubViewport-hosted game renders through its own viewport, so
+## the fly camera (and any compositor effect on it) must live there to be
+## visible. `fallback_parent` hosts the camera when the scene has none.
+static func spawn(from: Camera3D, fallback_parent: Node) -> GRTFlyCamera:
+	var parent: Node = fallback_parent
+	if from != null and is_instance_valid(from) and from.get_viewport() != null:
+		parent = from.get_viewport()
+	if parent == null:
+		return null
+	var fly := GRTFlyCamera.new()
+	fly.name = "GRTFlyCamera"
+	parent.add_child(fly)
+	if from != null and is_instance_valid(from):
+		fly.copy_pose_from(from)
+	else:
+		fly.position = Vector3(0.0, 1.8, 5.0)
+		fly.look_at(Vector3(0.0, 1.0, 0.0))
+		fly.sync_orientation()
+		fly.save_home_pose()
+	fly.make_current()
+	# Host code may reassign the current camera right after; re-assert once
+	# the tree settles.
+	fly.call_deferred("make_current")
+	return fly
+
+
+## Copies a usable starting pose from the host camera. A cutscene/telephoto
+## FOV is unusable for flying; the fly camera keeps its default unless the
+## source FOV is already in range.
+func copy_pose_from(from: Camera3D) -> void:
+	global_transform = from.global_transform
+	if from.fov >= min_fov and from.fov <= max_fov:
+		fov = from.fov
+	sync_orientation()
+	save_home_pose()
+
+
+## The fly camera must never show the host's depth of field. A camera without
+## its own attributes inherits the World3D's camera_attributes (set by
+## WorldEnvironment), and a host camera rig that drives DOF at runtime (an
+## autofocus rig racks focus through that shared resource) would blur the
+## tuner's view. Give the camera a copy of the host attributes with both DOF
+## directions forced off, keeping exposure/auto-exposure. Re-synced when the
+## host swaps its WorldEnvironment. Returns true when anything changed.
+func sync_inherited_attributes(level_root: Node) -> bool:
+	var source: CameraAttributes = _find_world_attributes(level_root)
+	if source == _attrs_source and (source == null) == (attributes == null):
+		return false
+	_attrs_source = source
+	if source == null:
+		attributes = null
+		return true
+	var copy: CameraAttributes = source.duplicate()
+	copy.set("dof_blur_far_enabled", false)
+	copy.set("dof_blur_near_enabled", false)
+	attributes = copy
+	return true
+
+
+## The attributes a camera without its own would inherit: the first
+## WorldEnvironment's, scanning the level root first, then the whole viewport.
+func _find_world_attributes(level_root: Node) -> CameraAttributes:
+	if level_root != null and is_instance_valid(level_root):
+		for node: Node in level_root.find_children("*", "WorldEnvironment", true, false):
+			var attrs: CameraAttributes = (node as WorldEnvironment).camera_attributes
+			if attrs != null:
+				return attrs
+	var viewport: Viewport = get_viewport()
+	if viewport == null:
+		return null
+	for node: Node in viewport.find_children("*", "WorldEnvironment", true, false):
+		var attrs: CameraAttributes = (node as WorldEnvironment).camera_attributes
+		if attrs != null:
+			return attrs
+	return null
 
 
 ## Re-sync the internal yaw/pitch with the node's current rotation (call after
@@ -67,7 +150,7 @@ func adjust_fov(value: float) -> void:
 
 
 ## Handles mouse look and wheel FOV. Returns true when the event was used, so
-## The tuner session's root input catcher can consume it before the game's UI (which
+## The tuner session's root input shim can consume it before the game's UI (which
 ## otherwise takes the wheel) sees it. Also called from _unhandled_input for
 ## a standalone fly camera.
 func handle_look_input(event: InputEvent) -> bool:

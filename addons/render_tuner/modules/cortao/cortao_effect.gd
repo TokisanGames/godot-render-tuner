@@ -11,7 +11,7 @@ extends CompositorEffect
 ## a low-precision normal into a mipmapped R32_UINT buffer, the main pass
 ## raytraces circular occluders via the occluder lookup table, and the filter
 ## pass prefilters the result. In MATERIALS mode the filter writes the global
-## shader texture `cortao_texture` (registered by ao_manager) right after the
+## shader texture `cortao_texture` (registered by the plugin) right after the
 ## depth prepass; custom shaders read it via a .gdshaderinc include. In
 ## MULTIPLY mode it darkens the rendered image after transparents instead,
 ## which works with any material, StandardMaterial3D included.
@@ -34,7 +34,7 @@ const LOOKUP_TABLES := {
 }
 const SHADER_NAMES := ["cortao_prepass", "cortao_main", "cortao_filter", "cortao_apply"]
 
-# --- Settings (schema-driven via ao_manager; see apply_setting) -------------
+# --- Settings (schema-driven via GRTEffects; see apply_setting) -------------
 
 ## How the occlusion reaches the image; see the class description.
 var apply_mode: int = ApplyMode.MULTIPLY

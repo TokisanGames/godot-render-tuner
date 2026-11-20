@@ -1,11 +1,11 @@
-class_name GRTOverlay
+class_name GRTHud
 extends Label
 ## Top-left HUD: smoothed FPS, GPU frame time (via RenderingDevice timestamp
-## markers, read back a couple of frames late), current AO mode and FOV.
+## markers, read back a couple of frames late), current view and FOV.
 
-const MARKER_NAME := "ao_demo_frame"
+const MARKER_NAME := "grt_frame"
 
-var _ao: GRTAOManager
+var _effects: GRTEffects
 var _camera: GRTFlyCamera
 var _fps: float = 60.0
 var _gpu_ms: float = -1.0
@@ -26,8 +26,8 @@ func _ready() -> void:
 	_rd = RenderingServer.get_rendering_device()
 
 
-func setup(ao: GRTAOManager, camera: GRTFlyCamera) -> void:
-	_ao = ao
+func setup(effects: GRTEffects, camera: GRTFlyCamera) -> void:
+	_effects = effects
 	_camera = camera
 
 

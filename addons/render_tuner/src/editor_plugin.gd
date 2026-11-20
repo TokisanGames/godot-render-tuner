@@ -4,9 +4,9 @@ extends EditorPlugin
 ##
 ## Activating the plugin (Project Settings > Plugins) wires the project up
 ## for drop-in use, with zero scene changes required:
-##  - registers the `GRT` autoload (`grt_runtime.gd`), which applies
-##    grt_config.ini as scenes load, owns the shared AO manager / render
-##    options, and opens the in-game tuner overlay on its hotkey.
+##  - registers the `GRT` autoload (`grt_autoload.gd`), which applies
+##    grt_config.ini as scenes load, owns the shared effects / scene toggles /
+##    render options, and opens the in-game tuner overlay on its hotkey.
 ##    While the game runs it consumes nothing.
 ##  - registers the AO modules' shader globals (`cortao_texture`,
 ##    `xe_gtao_texture`), which the Materials apply mode reads through the
@@ -21,7 +21,7 @@ extends EditorPlugin
 const AUTOLOAD_NAME := "GRT"
 ## The leading "*" marks the autoload as an enabled singleton in
 ## project.godot (what the editor's UI writes).
-const AUTOLOAD_VALUE := "*res://addons/render_tuner/src/grt_runtime.gd"
+const AUTOLOAD_VALUE := "*res://addons/render_tuner/src/grt_autoload.gd"
 ## Shared 1x1 white default texture for both modules' shader globals.
 const WHITE_TEXTURE := "res://addons/render_tuner/shared/white.png"
 const SHADER_GLOBALS := {
