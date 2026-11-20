@@ -415,6 +415,11 @@ func begin_hotkey_capture() -> void:
 
 
 func capture_hotkey_key(event: InputEventKey) -> void:
+	# Modifier keys are held, not pressed as the binding: accepting one would
+	# swallow every combo (Ctrl+F1, Alt+`) and store e.g. "Ctrl" as the whole
+	# hotkey. The capture stays armed until a real key arrives; Esc cancels.
+	if event.physical_keycode in [KEY_SHIFT, KEY_CTRL, KEY_META, KEY_ALT]:
+		return
 	hotkey_capture = false
 	if panel != null:
 		panel.set_hotkey_capturing(false)
