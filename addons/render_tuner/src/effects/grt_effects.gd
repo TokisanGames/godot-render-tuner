@@ -82,12 +82,15 @@ func _ready() -> void:
 ## the camera it is attached to.
 func configure(env: Environment, camera: Camera3D) -> void:
 	var env_changed: bool = _env != null and env != _env
-	# A freed camera (freed with a previous scene) also counts as changed.
-	var cam_changed: bool = _camera != null \
-			and (not is_instance_valid(_camera) or camera != _camera)
+	# A freed camera counts as changed too. A freed Object compares equal to
+	# null in Variant comparisons, so the freed reference is normalized first:
+	# without this, handing the effects back after the session's fly camera
+	# was freed looked like a no-op and the active module effect stayed
+	# attached only to the dead camera (AO toggling with the overlay).
+	var cam_changed: bool = camera != (_camera if is_instance_valid(_camera) else null)
 	_env = env
 	_camera = camera
-	GRTLog.debug("effects configure: env=%s camera=%s" % [env, camera])
+	GRTLog.debug("effects configure: env=%s camera=%s changed=%s" % [env, camera, cam_changed])
 	# Read the scene's existing AO state before any saved config is restored. A
 	# host game that already has SSAO on keeps its mode and values instead of
 	# GRT forcing its own defaults onto the environment. A host may also swap
@@ -191,6 +194,7 @@ func set_mode(mode: int) -> void:
 ## Activates a module effect: attaches it to the camera's Compositor, applies
 ## the mode's stored settings, then enables it.
 func _activate_module(mode: int) -> void:
+	GRTLog.debug("effects activate module: mode=%d camera=%s" % [mode, _camera])
 	var module: Variant = _modules.get(mode)
 	if module == null:
 		return
