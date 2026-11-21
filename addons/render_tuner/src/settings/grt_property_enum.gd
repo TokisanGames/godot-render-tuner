@@ -137,14 +137,14 @@ static func for_environment() -> GRTPropertyEnum:
 	provider.title = "Environment"
 	provider._specs = [
 		{
-			"section": {"id": "ao", "name": "Ambient Occlusion", "priority": 0,
+			"section": {"id": "ao", "name": "Ambient Occlusion", "priority": 1,
 				"family": "ao"},
 			"scope": "ssao", "effect": "ssao", "filters": ["ssao_"],
 			"hidden": {"ssao_enabled": true},
 			"labels": {"ssao_light_affect": "Affect Direct Light"},
 		},
 		{
-			"section": {"id": "gi", "name": "Global Illumination", "priority": 1,
+			"section": {"id": "gi", "name": "Global Illumination", "priority": 2,
 				"family": "gi"},
 			"scope": "ssil", "effect": "ssil", "filters": ["ssil_"],
 			"hidden": {"ssil_enabled": true},
@@ -155,8 +155,15 @@ static func for_environment() -> GRTPropertyEnum:
 			"hidden": {"sdfgi_enabled": true},
 		},
 		{
-			"section": {"id": "ssr", "name": "Screen-space reflections",
-				"priority": 2},
+			"section": {"id": "ambient", "name": "Ambient light", "priority": 3},
+			"filters": ["ambient_light_"],
+		},
+		{
+			"section": {"id": "tonemap", "name": "Tonemap", "priority": 4},
+			"filters": ["tonemap_"],
+		},
+		{
+			"section": {"id": "ssr", "name": "Screen-space reflections", "priority": 6},
 			"filters": ["ssr_"], "gate_key": "ssr_enabled",
 			"overrides": {
 				"ssr_fade_in": {"min": 0.0, "max": 1.0, "step": 0.01},
@@ -164,19 +171,11 @@ static func for_environment() -> GRTPropertyEnum:
 			},
 		},
 		{
-			"section": {"id": "tonemap", "name": "Tonemap", "priority": 3},
-			"filters": ["tonemap_"],
-		},
-		{
-			"section": {"id": "ambient", "name": "Ambient light", "priority": 4},
-			"filters": ["ambient_light_"],
-		},
-		{
-			"section": {"id": "glow", "name": "Glow", "priority": 5},
+			"section": {"id": "glow", "name": "Glow", "priority": 7},
 			"filters": ["glow_"], "gate_key": "glow_enabled",
 		},
 		{
-			"section": {"id": "adjust", "name": "Color adjustments", "priority": 6},
+			"section": {"id": "adjust", "name": "Color adjustments", "priority": 8},
 			"filters": ["adjustment_"], "gate_key": "adjustment_enabled",
 		},
 	]
@@ -190,7 +189,7 @@ static func for_viewport() -> GRTPropertyEnum:
 	provider._specs = [
 		{
 			# No shared prefix on these keys: the interface owns the list.
-			"section": {"id": "aa", "name": "Anti-aliasing", "priority": 7},
+			"section": {"id": "aa", "name": "Anti-aliasing", "priority": 5},
 			"keys": ["use_taa", "msaa_3d", "screen_space_aa", "use_debanding"],
 			"labels": {
 				"use_taa": "TAA", "msaa_3d": "MSAA (3D)",
@@ -207,7 +206,7 @@ static func for_light() -> GRTPropertyEnum:
 	provider.title = "Light"
 	provider._specs = [
 		{
-			"section": {"id": "light", "name": "Lighting / shadows", "priority": 8},
+			"section": {"id": "light", "name": "Lighting / shadows", "priority": 0},
 			"filters": ["light_"], "gate_exempt": true,
 			"labels": {"light_energy": "Energy", "light_color": "Color",
 				"light_indirect_energy": "Indirect Energy", "light_specular": "Specular"},
