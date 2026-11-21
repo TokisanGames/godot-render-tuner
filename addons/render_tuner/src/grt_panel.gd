@@ -36,7 +36,7 @@ var _sun_azimuth: HSlider
 var _sun_elevation: HSlider
 ## Branding row: title + the X close button.
 var _title_row: HBoxContainer
-var _title_label: Label
+var _title_label: RichTextLabel
 var _close_button: Button
 ## The tuner session this panel belongs to (set via setup_tuner()).
 var _tuner: GRTTuner
@@ -64,8 +64,8 @@ func _ready() -> void:
 	anchor_bottom = 1.0
 	# Full height; the extra right offset keeps breathing room between the
 	# content and the screen edge.
-	offset_left = -368.0
-	offset_right = -24.0
+	offset_left = -400.0
+	offset_right = 0.0
 	offset_top = 0.0
 	offset_bottom = 0.0
 
@@ -89,10 +89,14 @@ func _ready() -> void:
 	# setup_tuner() hands the panel its session).
 	_title_row = HBoxContainer.new()
 	_title_row.add_theme_constant_override("separation", 8)
-	_title_label = Label.new()
-	_title_label.text = "Godot Render Tuner"
 	_box.add_child(_title_row, true)
+	_title_label = RichTextLabel.new()
+	_title_label.bbcode_enabled = true
+	_title_label.text = "[b]Godot Render Tuner[/b]"
 	_title_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_title_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_title_label.add_theme_font_size_override("normal_font_size", 16)
+	_title_label.add_theme_font_size_override("bold_font_size", 22)
 	_title_row.add_child(_title_label, true)
 	_close_button = Button.new()
 	_close_button.text = "X"
@@ -102,8 +106,6 @@ func _ready() -> void:
 		if _tuner != null:
 			_tuner.request_close()
 	)
-	_title_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_title_label.add_theme_font_size_override("font_size", 22)
 	_title_row.add_child(_close_button, true)
 	_sections_parent = _box
 
@@ -158,7 +160,7 @@ func setup_tuner(tuner: GRTTuner) -> void:
 	_tuner = tuner
 	_settings = tuner.autoload.settings
 	_prefs = tuner.autoload.prefs
-	_title_label.text = "Godot Render Tuner - " + _tuner.autoload.version
+	_title_label.text += "   v" + _tuner.autoload.version
 	_close_button.visible = true
 	# The hotkey button follows preference changes (e.g. a programmatic
 	# rebind); the key and its modifiers arrive as separate writes.
@@ -278,6 +280,7 @@ func _add_row(parent: Container, label_text: String, control: Control, trailing:
 	row.add_theme_constant_override("separation", 8)
 	var label := Label.new()
 	label.text = label_text
+	label.add_theme_font_size_override("font_size", 12)
 	label.custom_minimum_size = Vector2(140.0, 0.0)
 	# Wrap instead of overflowing the panel on long labels (the min width is
 	# clamped to the container when autowrap is on, see Label::get_minimum_size).
@@ -324,6 +327,7 @@ func _make_resettable(row: HBoxContainer, reset: Callable) -> void:
 func _slider_row(parent: Container, label_text: String, slider: HSlider,
 		on_change: Callable, reset: Callable) -> void:
 	var value_label := Label.new()
+	value_label.add_theme_font_size_override("font_size", 12)
 	value_label.custom_minimum_size = Vector2(44.0, 0.0)
 	value_label.text = String.num(slider.value, 4)
 	slider.value_changed.connect(func(value: float) -> void:
@@ -571,7 +575,7 @@ func _refresh_rows() -> void:
 ## bypass value_changed).
 func _update_value_label(slider: HSlider) -> void:
 	if slider.has_meta("value_label"):
-		var label := slider.get_meta("value_label") as Label
+		var label: Label = slider.get_meta("value_label")
 		if label != null:
 			label.text = String.num(slider.value, 4)
 
@@ -664,6 +668,7 @@ func _add_enum_row(parent: Container, row: Dictionary) -> void:
 	var source: String = row["source"]
 	var key: String = row["key"]
 	var select := OptionButton.new()
+	select.add_theme_font_size_override("font_size", 12)
 	select.focus_mode = Control.FOCUS_NONE
 	for option: String in row["options"]:
 		select.add_item(option)
