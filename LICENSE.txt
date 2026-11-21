@@ -1,4 +1,4 @@
-Copyright (c) 2026 Cory Petkovsek & Contributors (GRT, Godot CORTAO)
+Copyright (c) 2026 Cory Petkovsek & Contributors (Godot Render Tuner, Godot CORTAO)
 Copyright (c) 2026 Daniel Isheden (CORTAO Reference)
 Copyright (c) 2026 Tom Wor (Godot XeGTAO)
 Copyright (c) 2016–2021 Intel Corporation (XeGTAO Reference)

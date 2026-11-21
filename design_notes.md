@@ -3,82 +3,74 @@
 This file is for contributors. It explains what the plugin is, how the pieces
 fit together, how the module ports differ from reference implementations, Godot limitations, and design decisions.
 
-## 1. What GRT does
 
-Godot Render Tuner (GRT) is a Godot 4.3+ editor plugin plus demo project for
-tuning screen-space rendering effects while the game is running:
+## 1 Repository layout
 
-- **AO modes**: Disabled, Godot's built-in SSAO, XeGTAO, CORTAO.
-- **Other effects**: MSAA, FXAA, SMAA (4.5+), TAA, debanding
-  (Mobile/Forward+), SSIL, SSR, SSAO render-quality settings, and 4.8
-  contact shadows.
-- **Live UI**: a schema-driven settings panel, a performance HUD, and a
-  free-fly camera.
-- **Persistence**: one `grt_config.ini`, with a `[global]` section and
-  per-scene override sections.
-- **No scene wiring required for persistence**: the `GRT` autoload applies
-  saved settings at startup. UI and camera takeover only exist when a
-  `GRTConfig` node is present.
-
-The bundled AO effects require the **Forward+** renderer in practice. Godot's
-compositor itself is supported by both Mobile and Forward+ (not
-Compatibility), but these effects read Forward+'s
-`forward_clustered/normal_roughness` buffer, which Mobile does not provide. On
-Mobile they no-op through the normal-texture guard; Compatibility has no
-compositor effects at all. Headless and unsupported runs no-op gracefully.
-
-## 2. Repository layout
 
 ```text
-README.md                     user-facing overview (user-owned; not edited here)
-design_notes.md               this file: contributor/design documentation
-development_plan.md           current state, decisions, deferred work, verification
-project.godot                 demo project, autoload, shader globals, plugin enable
-grt_config.ini                saved demo tuning (global + scene sections)
-grt_demo/main.tscn            demo scene: Sponza, ground, crates, stress corner
-grt_demo/assets/sponza/       demo model, textures, extracted materials
+Files within addons/render_tuner/
+plugin.cfg                 plugin manifest
 
-addons/render_tuner/
-  plugin.cfg                  editor plugin manifest
-  render_tuner_plugin.gd       editor wiring: autoload + shader-global registration
-  LICENSE.txt                 plugin licence and third-party notices
-  runtime/
-    grt_runtime.gd            GRT autoload; applies config, owns shared providers
-    grt_config.gd             opt-in GRTConfig node: UI, takeover, hotkeys, saving
-    grt_config_store.gd       ConfigFile read/write and res:// + user:// policy
-    grt_render_options.gd     version-gated AA/SSIL/SSR/contact/quality settings
-    grt_panel.gd              schema-driven settings panel
-    grt_overlay.gd            FPS/GPU-time/mode/FOV HUD
-    grt_fly_camera.gd         raw-keycode fly camera
-    grt_input_catcher.gd      root-level look/wheel/hotkey shim used by GRTConfig
-  extras/materials/
-    ao_demo_material.gdshader demo ShaderMaterial for Materials mode
-    ao_globals.gdshaderinc    deletion-safe globals/helpers used by the demo and Sponza shaders
-  shared/white.png            1x1 white default for both shader globals
-  modules/
-    grt_ao_manager.gd         always-loaded AO manager: modes, modules, toggles
-    xegtao/                   optional XeGTAO module
-      xe_gtao_effect.gd
-      xe_gtao.gdshaderinc
-      shaders/*.glsl          five imported compute shaders
-      LICENSE.txt
-    cortao/                   optional CORTAO module
-      cortao_effect.gd
-      cortao.gdshaderinc
-      shaders/*.glsl          four imported compute shaders
-      tables/*.bin            occluder lookup tables (8/16/32 rays)
-      LICENSE.txt
+src/
+  editor_plugin.gd         registers the autoload + shader globals
+  grt_autoload.gd          apply/save settings, tuner hotkey, tuner session
+  grt_tuner.gd             spawns hud/control panel/flycam, hotkeys, save batching
+  grt_panel.gd             control panel - reads from grt_settings
+  grt_hud.gd               top-left fps/gpu-time/fov
+  grt_fly_camera.gd        fly camera
+  grt_input_shim.gd        root-level look/wheel/hotkey shim; grabs input from the host
+  grt_scene.gd             resolved host view: environment/sun/lights/camera (tiered search)
+  grt_scene_toggles.gd     diagnostic toggles: textures/lighting/sky off (whole-tree walk)
+  grt_config_store.gd      read/write grt_config.ini in res:// or user://
+  grt_log.gd               GRT_DEBUG-gated logging helpers
+  grt_prefs.gd             GRT's own prefs (hotkey, apply-at-start, persist)
+
+src/effects/
+  grt_effects.gd           effect family/selection model (ao, gi; built-ins + modules)
+  grt_effect_provider.gd   one discovered module's settings interface (schema, apply)
+
+src/settings/
+  grt_settings.gd          keyed facade: get_value/set_value/reset per source; deltas
+  grt_settings_catalog.gd  section registry: merges interface contributions, orders sections
+  grt_settings_provider.gd provider base: live object, baseline, defaults, contributions
+  grt_schema_builder.gd    ClassDB introspection: filters, auto-labels, ranges
+  grt_property_enum.gd     live-Object interface (Environment/Viewport/sun properties)
+  grt_rendering_server.gd  RenderingServer quality interface (seeded, no getters)
+  grt_project_settings.gd  restart-required ProjectSettings interface (used sparingly)
+
+modules/                   optional, deletable effects; only referenced at runtime
+  xegtao/                  XeGTAO module (effect + shaders)
+  cortao/                  CORTAO module (effect + shaders + ray tables)
+
+extras/materials/
+  ao_demo_material.gdshader   demo ShaderMaterial for Materials mode
+  ao_globals.gdshaderinc      deletion-safe globals/helpers used by the demo + Sponza
+
+shared/white.png             1x1 white default for both shader globals
 
 tools/
-  headless_check.gd/.tscn     hermetic runtime smoke test
-  gpu_check.gd/.tscn          llvmpipe/GPU render and module diagnostic
-  extract_sponza_materials.*  one-shot demo asset maintenance
-  generate_cortao_shaders.py  regenerates the CORTAO compute shaders
-  cortao_upstream/*.h         pinned CORTAO v1.0.3 headers for the generator
+  headless_check.gd/.tscn    hermetic runtime smoke test (all Godot versions)
+  gpu_check.gd/.tscn         llvmpipe/GPU render + module diagnostic
+  extract_sponza_materials.* one-shot demo asset maintenance
+  generate_cortao_shaders.py regenerates the CORTAO compute shaders
+  cortao_upstream/*.h        pinned CORTAO v1.0.3 headers for the generator
+
+grt_demo/                   demo scene (Sponza + host camera + demo game logic)
 ```
 
-`grt_ao_manager.gd` lives in `modules/` but is **not** optional: it is the
-always-loaded manager that discovers the optional module folders.
+The whole app is an overlay: the top-left frame-stats readout is the **hud**,
+the right-hand settings list is the **panel**, and the fly camera + input shim
++ session wiring together form the **tuner session**.
+
+**Section/panel layering:** the settings catalog is generic — it only stores,
+orders, and persists section metadata. All engine-specific knowledge lives in
+the interface files (`grt_property_enum.gd`, `grt_rendering_server.gd`,
+`grt_project_settings.gd`, `grt_effect_provider.gd`), which declare
+contributions: a section id, a filter or explicit key list, and optional
+per-key overrides. The panel renders whatever the merged schema exposes, so
+adding a setting or a section never touches the panel.
+
+
 
 ## 3. Runtime architecture
 
@@ -87,7 +79,7 @@ always-loaded manager that discovers the optional module folders.
 `render_tuner_plugin.gd` runs only in the editor. On activation and on every
 editor start it:
 
-1. Ensures the `GRT` autoload points at `runtime/grt_runtime.gd`.
+1. Ensures the `GRT` autoload points at `src/grt_runtime.gd`.
 2. Ensures the two shader globals (`xe_gtao_texture`, `cortao_texture`) are
    registered, with `shared/white.png` as the default.
 3. Removes both on deactivation so an exported project does not keep dead
@@ -100,36 +92,45 @@ projects where the entry is missing or was removed.
 
 ### Autoload (`GRTRuntime`)
 
-`GRTRuntime` applies saved settings without creating UI:
+The autoload is the plugin's only footprint in a running game. With the
+plugin installed and no session open it consumes **no per-frame time**: there
+is no polling `_process` at all. It reacts to events only:
 
-- finds the scene's `WorldEnvironment` (or the world's own `Environment`), the
-  first `DirectionalLight3D` and the active `Camera3D`;
-- restores `[global]`, then the current scene's section over per-key;
-- creates the shared `GRTAOManager` and `GRTRenderOptions` under the autoload,
-  never inside the user's scene;
-- re-applies when the current scene changes.
+- **Scene content arriving** — `SceneTree.node_added`, filtered cheaply to
+  `WorldEnvironment` nodes and direct children of the root (scene roots,
+  loading screens, UI layers). A deferred apply then wires the providers for
+  the current scene (environment, sun, camera) and — when the overlay's
+  "load environment settings at start" setting is on — restores the saved
+  config (`[global]`, then the scene's section over per-key). While a tuner
+  session is open the providers are re-wired but saved state is **not**
+  re-applied, so it cannot clobber the operator's live changes.
+- **The overlay hotkey** — `Ctrl+Alt+<key>` (default F1, rebindable in the
+  overlay), detected from unhandled key events; no InputMap entries. The
+  combo is deliberately awkward so host games are unlikely to consume it. In
+  exported builds the hotkey only works when the overlay's "overlay in
+  exported game" setting is on (default off).
 
-If the plugin is disabled, the autoload early-exits. `GRTConfig` can also
-create a local fallback runtime, so the configurator still works (without
-startup application) if the autoload is absent.
+The scene's existing SSAO state is always **read** (adoption) so the panel
+mirrors reality, but nothing is written until the operator changes something.
+If the plugin is disabled, the autoload early-exits.
 
-### Configurator (`GRTConfig`)
+### Tuner session (`GRTTuner`)
 
-`GRTConfig` is the opt-in node. With `takeover` on (the default) it puts the
-tree into configurator mode: the game is paused, the mouse is captured for
-flying, the fly camera owns the view, the panel and HUD show, and the hotkeys
-below work. Tools run with `persist = false` so verification runs do not
-write the ini.
+There is no scene node. Pressing the hotkey makes the autoload spawn a
+`GRTTuner` session, which:
 
-With `takeover` **off** the node stands down and the game runs exactly as if
-the node were not in the scene: no pause, no mouse capture, no hotkeys, no
-UI, no camera of our own. Saved `grt_config.ini` settings still apply — the
-providers are wired and the AO compositor effect attaches to the game's
-current camera and follows it, so earlier tuning keeps showing while the game
-runs. (Consequence: with takeover off, the panel/HUD exports do nothing; the
-UI only exists in takeover mode.) `default_ao_mode` defaults to **Disabled**.
-`takeover = false` + `persist = false` is also what keeps verification runs
-from writing the ini while the checks still drive the providers directly.
+- snapshots the host state (tree pause, mouse mode) and pauses the game;
+- spawns a `GRTFlyCamera` copying the currently active camera's transform and
+  FOV (never reparenting or reconfiguring the game's camera), with its own
+  camera-attributes copy so the host's DOF cannot blur the tuner view;
+- builds the settings panel, HUD and root-level input catcher in a root
+  `CanvasLayer` raised above the game's UI, using Godot's default theme;
+- re-points the AO manager's camera to the fly camera.
+
+Closing (the hotkey again, or the X button in the panel corner) frees all of
+that, restores the snapshotted pause state and mouse mode, and hands the AO
+manager's camera back to the game's current camera — the game resumes exactly
+as it was, with whatever tuning the operator saved (or changed in-session).
 
 ### Adopting the host environment
 
@@ -152,8 +153,8 @@ Saved `grt_config.ini` state is restored after adoption and wins over the
 host's values.
 
 Hosts can swap their environment or sun after startup (boot code may free the
-scene's `Sky3D` and add a replacement wherever it owns its world). GRTConfig
-re-resolves the live environment/sun — immediately when a cached light is
+scene's `Sky3D` and add a replacement wherever it owns its world). The tuner
+session re-resolves the live environment/sun — immediately when a cached light is
 freed, and otherwise on a 2-second recheck — and the providers replay what
 had been applied: the AO manager re-applies its active mode, the render
 options replay their SSIL/SSR/contact values onto the replacement, the
@@ -177,7 +178,7 @@ instance changes; the host can never re-enable DOF on the tuner's camera.
 
 GRT never touches InputMap. Hotkeys are raw physical keycodes. A root-level
 `GRTInputCatcher` (`_input`) handles look, wheel and hotkeys, with
-`GRTConfig._unhandled_input` as a fallback. GRTConfig keeps its UI layer as
+`GRTTuner._unhandled_input` as a fallback. The session keeps its UI layer as
 the **last root child** (re-asserted via `child_order_changed` and the
 periodic recheck), because `_input` propagates in reverse tree order — a game
 UI added after the tuner (a host UI that consumes the wheel, for example for
@@ -196,11 +197,11 @@ Routing is a deterministic hit-test against the tuner's own controls
 game's handlers `accept_event()` the wheel before the GUI stage could deliver
 it to the panel.
 
-Hotkeys (raw physical keycodes):
+Hotkeys (raw physical keycodes, active while a session is open):
 
 | Key | Action |
 | --- | --- |
-| `F8` | Quit (while takeover is on) |
+| `Ctrl+Alt+<key>` | Open / close the tuner session (default F1, rebindable in the overlay; also works while the game runs, via unhandled key events) |
 | `F11` | Toggle fullscreen |
 | `F9` / `F12` | Toggle panel / HUD |
 | `Esc` / right mouse | Release or recapture the mouse |
@@ -209,7 +210,11 @@ Hotkeys (raw physical keycodes):
 | `1`–`4` | Select an **available** mode positionally |
 | `Tab` | Cycle available modes |
 
-Because `1`–`4` are positional, deleting a module shifts the mapping.
+Because `1`–`4` are positional, deleting a module shifts the mapping. There
+is deliberately **no quit key** in the tuner: quitting the game belongs to
+the host (the demo scene owns its own F8). The panel labels show the keys
+inline where the word allows it — `(T)extures`, `(L)ighting`, `(K) sky`,
+`(1) Disabled`… — and a footer line lists the rest.
 
 ### AO effects follow the live camera
 
@@ -221,9 +226,10 @@ rendering. Two things keep them there:
   and switching a mode **off** detaches its effect from the compositor
   instead of leaving an inactive entry behind.
 - The boot applier (`GRTRuntime._apply_for_scene`) prefers the camera of an
-  active `GRTConfig` over whichever camera happens to be current, and
-  `GRTConfig` re-asserts its own camera into the manager whenever it notices
-  the manager pointing elsewhere.
+  open tuner session over whichever camera happens to be current, and the
+  session re-asserts its own camera into the manager whenever it notices the
+  manager pointing elsewhere. On session close the manager is handed back to
+  the game's current camera.
 
 Without this, a saved module mode (e.g. CORTAO) showed as selected in the
 panel while rendering nothing, because the effect stayed on the previous
@@ -247,25 +253,20 @@ layers added later. This matters for games that render their world through a
 `SubViewport`: a tuner UI parented inside that world would draw below the
 game's root-level HUD and lose clicks to it.
 
-`GRTConfig` always spawns its own `GRTFlyCamera` and makes it current. A plain
-`Camera3D` in the scene is treated as a deliberate starting-pose marker and its
-transform is copied (and its FOV, if inside `min_fov`..`max_fov`). A scripted
-camera — player rig, cutscene camera, a physical DOF rig — is game logic and is
-neither used for the pose nor touched at all. If the game makes its own camera
-current shortly after startup (a host spawning its player camera, for
-example), GRT
-copies that pose once, within an 8-second window and only while the user has
-not flown, then re-asserts its own camera each frame. An existing camera is
-never adopted, reparented or reconfigured, so a custom camera script cannot
-break the tuner.
+The session always spawns its own `GRTFlyCamera` and makes it current. At
+open it copies the transform and FOV of whatever camera is currently active —
+the operator's view at that moment — as the fly camera's home pose (`R`
+resets to it). The game's camera is never adopted, reparented or
+reconfigured, so a custom camera script cannot break the tuner.
 
-Because game code can also undo the pause after `_ready` (a host unpausing
-once its loading screen finishes, for example), `_process` re-asserts both the
-tree pause and the own-camera current state while `takeover` is on. The panel,
-HUD and AO
-compositor therefore always drive the camera that is rendering. The fly camera
-polls physical keycodes directly (WASD, Space/E, Ctrl/Q, Shift, mouse wheel
-FOV), so host bindings are neither used nor modified.
+Because game code can undo the pause while the session is open (a host
+unpausing once its loading screen finishes, for example), `_process`
+re-asserts the tree pause, the mouse capture and the own-camera current
+state. The panel, HUD and AO compositor therefore always drive the camera
+that is rendering. The fly camera polls physical keycodes directly (WASD,
+Space/E, Ctrl/Q, Shift, mouse wheel FOV) — and only while it exists — so
+host bindings are neither used nor modified, and an idle install (plugin
+enabled, hotkey never pressed) costs nothing per frame.
 
 ### Panel and HUD
 
@@ -322,6 +323,7 @@ startup.
 [global]
 render={ ... }        # aa / quality / ssil / ssr / contact
 ao={ ... }            # mode / settings per mode / toggles
+tuner={ ... }         # apply_at_start / persist / overlay_in_export / hotkey_key
 
 [res://src/main.tscn] # same keys, overriding [global] per key
 render={ ... }
@@ -346,8 +348,14 @@ If `res://` is not writable (for example, a read-only project install), the
 store falls back to `user://` in the editor too. A failed write keeps the
 store dirty so the next save retries instead of dropping the change.
 
-`GRTConfig` batches changes into one write per frame and flushes a pending
+`GRTTuner` batches changes into one write per frame and flushes a pending
 write on close/exit, so the last frame's tweaks are not lost.
+
+The overlay's own **meta settings** live in the `[global]` `tuner` dict and
+are written immediately when toggled — they are not gated by the persist
+toggle, otherwise it could never be turned back on. `persist` (the toggle)
+governs only the render/ao state: off, session changes stay testing-only and
+nothing is written for them.
 
 ## 5. Optional module contract
 
@@ -378,7 +386,7 @@ switches.
 
 ### Deletion-safety rules
 
-1. Never include an optional module from always-loaded code (`runtime/`,
+1. Never include an optional module from always-loaded code (`src/`,
    `extras/`, `src/`, `tools/`).
 2. Guarding an include with `#define` + `#ifdef` does not work: Godot has no
    project-level shader-define source, so the include would either always be
@@ -797,13 +805,19 @@ they read the `forward_clustered` scope's `normal_roughness` texture.
 run the addon in a game.
 
 - **`headless_check.gd` / `.tscn`** — hermetic runtime smoke test. Backs up
-  `grt_config.ini`, starts from no saved config, drives the runtime and panel,
-  and restores the ini. Covers the Disabled startup default, adoption of an
-  existing environment SSAO (and that a restore stops re-adoption), provider
-  replay across environment/sun swaps, module effects following the live
-  camera, DOF-free fly-camera attributes, theme isolation from the host, the
-  root `CanvasLayer`/input catcher (last root child, wheel routing), camera
-  ownership and pose copying, and the save/restore round trip. Passes on the
+  `grt_config.ini`, starts from no saved config, drives the runtime and the
+  tuner session (opened via `GRT.open_tuner()`, the same API the overlay
+  hotkey uses), and restores the ini. Covers the nodeless boot apply (event
+  based, no session), the Disabled startup default, adoption of an existing
+  environment SSAO (and that a restore stops re-adoption), provider replay
+  across environment/sun swaps, module effects following the live camera,
+  DOF-free fly-camera attributes, theme isolation from the host, the root
+  `CanvasLayer`/input catcher (last root child, wheel routing), camera
+  ownership and pose copying, the overlay hotkey (synthesized key events,
+  including a rebind), the tuner meta settings (persist off writes nothing;
+  apply_at_start gates the boot restore; overlay_in_export defaults off),
+  session close handing the camera and pause state back, branding and
+  keyboard-command labels, and the save/restore round trip. Passes on the
   4.3, 4.4, 4.5, 4.6 and 4.7.2 Linux binaries. Picks
   the best available AO mode (CORTAO → XeGTAO → SSAO), so it also passes when
   optional modules are deleted. Prints `HEADLESS CHECK: PASS` and exits 0 on
