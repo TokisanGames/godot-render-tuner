@@ -74,26 +74,26 @@ func _ready() -> void:
 	margin.add_theme_constant_override("margin_right", 12)
 	margin.add_theme_constant_override("margin_top", 10)
 	margin.add_theme_constant_override("margin_bottom", 10)
-	add_child(margin)
+	add_child(margin, true)
 
 	var scroll := ScrollContainer.new()
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	margin.add_child(scroll)
+	margin.add_child(scroll, true)
 
 	_box = VBoxContainer.new()
 	_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_box.add_theme_constant_override("separation", 6)
-	scroll.add_child(_box)
+	scroll.add_child(_box, true)
 
 	# Title row: branding + close button (the button only works once
 	# setup_tuner() hands the panel its session).
 	_title_row = HBoxContainer.new()
 	_title_row.add_theme_constant_override("separation", 8)
-	_box.add_child(_title_row)
 	_title_label = Label.new()
 	_title_label.text = "Godot Render Tuner"
+	_box.add_child(_title_row, true)
 	_title_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_title_row.add_child(_title_label)
+	_title_row.add_child(_title_label, true)
 	_close_button = Button.new()
 	_close_button.text = "X"
 	_close_button.focus_mode = Control.FOCUS_NONE
@@ -102,9 +102,9 @@ func _ready() -> void:
 		if _tuner != null:
 			_tuner.request_close()
 	)
-	_title_row.add_child(_close_button)
 	_title_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_title_label.add_theme_font_size_override("font_size", 22)
+	_title_row.add_child(_close_button, true)
 	_sections_parent = _box
 
 
@@ -128,11 +128,11 @@ func setup(effects: GRTEffects, toggles: GRTSceneToggles, camera: Camera3D,
 	_scene_box = VBoxContainer.new()
 	_scene_box.add_theme_constant_override("separation", 4)
 	_build_scene_toggles()
-	scene_content.add_child(_scene_box)
+	scene_content.add_child(_scene_box, true)
 	_build_camera_controls(scene_content)
 	_light_box = VBoxContainer.new()
 	_light_box.add_theme_constant_override("separation", 4)
-	scene_content.add_child(_light_box)
+	scene_content.add_child(_light_box, true)
 	_build_light_controls(_light_box)
 	# The schema sections, in registry priority order — all collapsed at
 	# startup; the operator opens what they need. This panel has no idea what
@@ -174,7 +174,7 @@ func setup_tuner(tuner: GRTTuner) -> void:
 	var settings_content: VBoxContainer = _collapsible("Settings", true)
 	_sections_parent = settings_content
 	# Save scope first, then the startup/persistence options.
-	settings_content.add_child(_tuner._build_scope_selector())
+	settings_content.add_child(_tuner._build_scope_selector(), true)
 	var apply_check: CheckButton = _toggle_row(settings_content, "Load environment settings at start",
 		func() -> bool: return bool(_prefs.get_value("apply_at_start", true)),
 		func(on: bool) -> void: _prefs.set_value("apply_at_start", on))
@@ -203,10 +203,10 @@ func setup_tuner(tuner: GRTTuner) -> void:
 	var hotkey_label := Label.new()
 	hotkey_label.text = "Overlay hotkey"
 	hotkey_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	hotkey_row.add_child(hotkey_label)
+	hotkey_row.add_child(hotkey_label, true)
 	_hotkey_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	hotkey_row.add_child(_hotkey_button)
-	settings_content.add_child(hotkey_row)
+	hotkey_row.add_child(_hotkey_button, true)
+	settings_content.add_child(hotkey_row, true)
 	refresh_hotkey_label()
 	_sections_parent = _box
 	add_extra_control(tuner_box)
@@ -218,7 +218,7 @@ func setup_tuner(tuner: GRTTuner) -> void:
 	keys.add_theme_font_size_override("font_size", 11)
 	keys.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	keys.modulate = Color(1.0, 1.0, 1.0, 0.65)
-	_box.add_child(keys)
+	_box.add_child(keys, true)
 
 
 ## Updates the hotkey button's label from the stored binding.
@@ -239,7 +239,7 @@ func set_hotkey_capturing(on: bool) -> void:
 ## Inserts an arbitrary control right under the title (public hook for host
 ## integrations; the tuner builds its own sections directly).
 func add_extra_control(control: Control) -> void:
-	_box.add_child(control)
+	_box.add_child(control, true)
 	_box.move_child(control, 1)  # below the title, above all sections
 
 
@@ -258,8 +258,8 @@ func _collapsible(title: String, collapsed: bool = false) -> VBoxContainer:
 		content.visible = not content.visible
 		header.text = ("▾ " if content.visible else "▸ ") + title
 	)
-	_sections_parent.add_child(header)
-	_sections_parent.add_child(content)
+	_sections_parent.add_child(header, true)
+	_sections_parent.add_child(content, true)
 	return content
 
 
@@ -269,7 +269,7 @@ func _collapsible(title: String, collapsed: bool = false) -> VBoxContainer:
 func _add_separator() -> HSeparator:
 	var sep := HSeparator.new()
 	sep.modulate = Color(1.0, 1.0, 1.0, 0.35)
-	_sections_parent.add_child(sep)
+	_sections_parent.add_child(sep, true)
 	return sep
 
 
@@ -283,10 +283,10 @@ func _add_row(parent: Container, label_text: String, control: Control, trailing:
 	# clamped to the container when autowrap is on, see Label::get_minimum_size).
 	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	row.add_child(label)
+	row.add_child(label, true)
 	control.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	control.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	row.add_child(control)
+	row.add_child(control, true)
 	# Check rows: clicking the label toggles the button too (the label is
 	# otherwise dead space next to a small checkbox).
 	if control is BaseButton and (control as BaseButton).toggle_mode:
@@ -300,8 +300,8 @@ func _add_row(parent: Container, label_text: String, control: Control, trailing:
 		)
 	if trailing != null:
 		trailing.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		row.add_child(trailing)
-	parent.add_child(row)
+		row.add_child(trailing, true)
+	parent.add_child(row, true)
 	return row
 
 
@@ -403,17 +403,17 @@ func _build_family_section(box: VBoxContainer, meta: Dictionary) -> void:
 		button.toggled.connect(func(on: bool) -> void:
 			if on:
 				_effects.set_effect(family, id))
-		grid.add_child(button)
+		grid.add_child(button, true)
 		buttons[id] = button
-	box.add_child(grid)
+	box.add_child(grid, true)
 	var rows_box := VBoxContainer.new()
 	rows_box.add_theme_constant_override("separation", 4)
-	box.add_child(rows_box)
+	box.add_child(rows_box, true)
 	var hint := Label.new()
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	hint.add_theme_font_size_override("font_size", 11)
 	hint.modulate = Color(1.0, 1.0, 1.0, 0.65)
-	box.add_child(hint)
+	box.add_child(hint, true)
 	_family_sections[meta["id"]] = {"meta": meta, "rows_box": rows_box,
 		"buttons": buttons, "hint": hint}
 	_sections_parent = _box
@@ -446,18 +446,18 @@ func _build_section(box: VBoxContainer, meta: Dictionary) -> void:
 				if on:
 					_settings.set_scope(section_id, scope_id)
 					_rebuild_scope_rows(section_id))
-			grid.add_child(button)
-		box.add_child(grid)
+			grid.add_child(button, true)
+		box.add_child(grid, true)
 		var rows_box := VBoxContainer.new()
 		rows_box.add_theme_constant_override("separation", 4)
-		box.add_child(rows_box)
+		box.add_child(rows_box, true)
 		_scoped_rows[section_id] = {"rows_box": rows_box, "meta": meta}
 		_rebuild_scope_rows(section_id)
 		_sections_parent = _box
 		return
 	var rows_box := VBoxContainer.new()
 	rows_box.add_theme_constant_override("separation", 4)
-	box.add_child(rows_box)
+	box.add_child(rows_box, true)
 	_render_scope_rows(rows_box, _visible_rows(meta, _settings.get_scope(section_id)))
 	_sections_parent = _box
 
@@ -499,7 +499,7 @@ func _render_scope_rows(parent: Container, rows: Array) -> void:
 			gated = VBoxContainer.new()
 			gated.add_theme_constant_override("separation", 4)
 			_render_gate(parent, gated, row)
-			parent.add_child(gated)
+			parent.add_child(gated, true)
 			gated.visible = bool(_settings.get_value(row["source"], row["key"]))
 			continue
 		var target: Container = parent if (exempt or gated == null) else gated
@@ -696,7 +696,7 @@ func _add_restart_note(parent: Container) -> void:
 	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	note.add_theme_font_size_override("font_size", 11)
 	note.modulate = Color(1.0, 1.0, 1.0, 0.6)
-	parent.add_child(note)
+	parent.add_child(note, true)
 
 
 # --- Family selection -------------------------------------------------------
@@ -738,7 +738,7 @@ func _rebuild_family_rows(state: Dictionary) -> void:
 		note.text = "No parameters for this effect."
 		note.add_theme_font_size_override("font_size", 12)
 		note.modulate = Color(1.0, 1.0, 1.0, 0.6)
-		rows_box.add_child(note)
+		rows_box.add_child(note, true)
 		return
 	_render_scope_rows(rows_box, rows)
 
@@ -876,4 +876,4 @@ func _build_module_note() -> void:
 	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	note.add_theme_font_size_override("font_size", 11)
 	note.modulate = Color(1.0, 1.0, 1.0, 0.6)
-	_sections_parent.add_child(note)
+	_sections_parent.add_child(note, true)

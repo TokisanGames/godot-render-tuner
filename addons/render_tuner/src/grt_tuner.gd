@@ -270,20 +270,20 @@ func _build_ui() -> void:
 	panel = GRTPanel.new()
 	panel.name = "GRTPanel"
 	panel.theme = _default_theme
-	_ui_layer.add_child(panel)
+	_ui_layer.add_child(panel, true)
 	panel.setup(effects, toggles, camera, scene.sun, autoload.settings)
 	panel.setup_tuner(self)
 	hud = GRTHud.new()
 	hud.name = "GRTHud"
 	hud.theme = _default_theme
-	_ui_layer.add_child(hud)
+	_ui_layer.add_child(hud, true)
 	hud.setup(effects, camera)
 	_input_shim = GRTInputShim.new()
 	_input_shim.name = "GRTInput"
 	_input_shim.tuner = self
 	_input_shim.camera = camera
 	_input_shim.ui_layer = _ui_layer
-	_ui_layer.add_child(_input_shim)
+	_ui_layer.add_child(_input_shim, true)
 
 
 ## Keeps the tuner UI layer's VALUE above every game CanvasLayer in the root
@@ -336,8 +336,8 @@ func _build_scope_selector() -> HBoxContainer:
 	select.item_selected.connect(func(index: int) -> void:
 		scope = Scope.GLOBAL if index == 0 else Scope.THIS_SCENE
 	)
-	row.add_child(label)
-	row.add_child(select)
+	row.add_child(label, true)
+	row.add_child(select, true)
 	return row
 
 

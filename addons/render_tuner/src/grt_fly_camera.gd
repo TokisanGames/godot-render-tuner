@@ -55,7 +55,7 @@ static func spawn(from: Camera3D, fallback_parent: Node) -> GRTFlyCamera:
 		return null
 	var fly := GRTFlyCamera.new()
 	fly.name = "GRTFlyCamera"
-	parent.add_child(fly)
+	parent.add_child(fly, true)
 	if from != null and is_instance_valid(from):
 		fly.copy_pose_from(from)
 	else:

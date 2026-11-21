@@ -23,7 +23,7 @@ const PLUGIN_PATH := "res://addons/render_tuner/plugin.cfg"
 ## Plugin version, mirrored from plugin.cfg's `version` — bump both together.
 ## Read-only by design, for hosts that want to show or check it.
 @export_custom(PROPERTY_HINT_NONE, "", PROPERTY_USAGE_EDITOR | PROPERTY_USAGE_READ_ONLY)
-var version: String = "0.3.0-dev"
+var version: String = "0.3.0"
 
 ## The keyed settings facade over the provider catalog.
 var settings: GRTSettings
@@ -185,7 +185,7 @@ func open_tuner() -> void:
 	tuner = GRTTuner.new()
 	tuner.name = "GRTTuner"
 	tuner.autoload = self
-	add_child(tuner)
+	add_child(tuner, true)
 	GRTLog.debug("tuner session opened")
 
 
@@ -244,7 +244,7 @@ func ensure_effects(env: Environment, camera: Camera3D) -> GRTEffects:
 		effects = GRTEffects.new()
 		effects.name = "GRTEffects"
 		effects.settings = settings
-		add_child(effects)
+		add_child(effects, true)
 	effects.configure(env, camera)
 	return effects
 
@@ -257,7 +257,7 @@ func ensure_toggles(env: Environment, lights: Array,
 	if toggles == null:
 		toggles = GRTSceneToggles.new()
 		toggles.name = "GRTSceneToggles"
-		add_child(toggles)
+		add_child(toggles, true)
 	toggles.configure(env, lights, level_root)
 	return toggles
 
