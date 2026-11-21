@@ -1,203 +1,275 @@
 class_name GRTEffects
 extends Node
-## Owns effect-family selection and per-mode settings. Built-in SSAO is handled
-## directly through the Environment; XeGTAO / CORTAO are self-contained modules
-## probed from res://addons/render_tuner/modules/... (see design_notes.md) and
-## only appear in the UI when their scripts exist.
+## Owns effect-family selection. Families are the unit of choice — "ao" today,
+## "gi" later — and each family holds selectable members: the built-ins
+## ("disabled", "ssao") plus one per discovered module under
+## res://addons/render_tuner/modules/ (a directory whose script extends
+## CompositorEffect and speaks the schema/apply_setting contract; modules are
+## optional and deletable).
 ##
-## This is deliberately separate from GRTSceneToggles: toggles are diagnostic
-## scene views, while this class drives renderer effects.
+## Every discovered module gets a settings interface registered in the catalog
+## (source section = the module's id), so its tuning is readable, editable and
+## persisted even while another member is selected; the family section's
+## selector decides which member's rows are visible and which effect renders.
+## The selection per family is persisted under the "effects" section as
+## {ao: "cortao"}.
+##
+## Module effects render through the camera's Compositor; they follow the
+## camera that is actually rendering the view — scene changes, session open
+## and close, and late host cameras all re-point them (a freed camera counts
+## as changed even though freed Objects compare equal to null).
 
-signal mode_changed(mode: int)
-signal mode_settings_changed(mode: int)
-## Emitted once after restore() has applied everything, so UI widgets can
-## re-read the live state.
+## Emitted after the operator (or a restore) changes a family's selection.
+signal selection_changed(family: String)
+## Emitted once after restore() applied a saved selection, so UI can re-read.
 signal state_restored
 
-enum Mode { DISABLED, SSAO, XEGTAO, CORTAO }
+const FAMILIES: Array[String] = ["ao", "gi"]
+const MODULES_DIR := "res://addons/render_tuner/modules"
 
-const MODE_NAMES := {
-	Mode.DISABLED: "Disabled",
-	Mode.SSAO: "SSAO (built-in)",
-	Mode.XEGTAO: "XeGTAO",
-	Mode.CORTAO: "CORTAO",
+## Built-in members' environment enable flags: family -> member id -> the
+## Environment property that turns it on. Activating a member applies the
+## whole family's flags (selected member on, siblings off), so family
+## selection is exclusive — enabling SSIL disables SDFGI and vice versa,
+## exactly like the AO selector owns ssao_enabled.
+const ENABLE_FLAGS: Dictionary = {
+	"ao": {"ssao": "ssao_enabled"},
+	"gi": {"ssil": "ssil_enabled", "sdfgi": "sdfgi_enabled"},
 }
 
-const XEGTAO_SCRIPT := "res://addons/render_tuner/modules/xegtao/xe_gtao_effect.gd"
-const CORTAO_SCRIPT := "res://addons/render_tuner/modules/cortao/cortao_effect.gd"
-const MULTI_BOUNCE_SETTING := "rendering/lights_and_shadows/multi_bounce_occlusion/enabled"
+## The family the 1-4 number keys drive (the panel shows the hints only for
+## this one; other families are selected in the panel).
+const HOTKEY_FAMILY := "ao"
 
-## Mirrors Environment SSAO properties as "ssao_<key>".
-const SSAO_SCHEMA := [
-	{"key": "radius", "label": "Radius", "type": "float", "min": 0.01, "max": 8.0, "step": 0.01, "default": 1.0},
-	{"key": "intensity", "label": "Intensity", "type": "float", "min": 0.0, "max": 8.0, "step": 0.01, "default": 2.0},
-	{"key": "power", "label": "Power", "type": "float", "min": 0.01, "max": 8.0, "step": 0.01, "default": 1.5},
-	{"key": "detail", "label": "Detail", "type": "float", "min": 0.0, "max": 1.0, "step": 0.01, "default": 0.5},
-	{"key": "horizon", "label": "Horizon", "type": "float", "min": 0.001, "max": 1.0, "step": 0.001, "default": 0.06},
-	{"key": "sharpness", "label": "Sharpness", "type": "float", "min": 0.0, "max": 1.0, "step": 0.01, "default": 0.98},
-	{"key": "light_affect", "label": "Affect Direct Light", "type": "float", "min": 0.0, "max": 1.0, "step": 0.01, "default": 0.0},
-	{"key": "ao_channel_affect", "label": "AO Channel Affect", "type": "float", "min": 0.0, "max": 1.0, "step": 0.01, "default": 0.0},
-]
+## Titles for the built-ins and the shipped modules; unknown ids fall back to
+## the capitalized id (a dropped-in module directory named "myao" -> "Myao").
+const EFFECT_TITLES: Dictionary = {
+	"disabled": "Disabled",
+	"ssao": "SSAO (built-in)",
+	"xegtao": "XeGTAO",
+	"cortao": "CORTAO",
+	"ssil": "SSIL",
+	"sdfgi": "SDFGI",
+}
 
-var available_modes: Array[int] = [Mode.DISABLED, Mode.SSAO]
+var settings: GRTSettings
 
-var _mode: int = Mode.DISABLED
-## The environment adoption() last read. A host that swaps its environment at
+## family -> member records: id -> {title, module, provider?}. Built-ins have
+## no module; modules carry their CompositorEffect instance and their settings
+## interface (which holds the module's tuning).
+var _members: Dictionary = {}
+## family -> selected member id
+var _selected: Dictionary = {}
+## The environment adoption last read. A host that swaps its environment at
 ## startup (some hosts rebuild their WorldEnvironment while booting) is
-## re-read once the new resource appears, as long as the user has not
-## configured anything yet.
+## re-read once the new resource appears, as long as nothing is restored or
+## edited yet.
 var _adopted_env: Environment
-## True once a saved grt_config.ini has been restored: saved config always
-## wins over whatever the host environment happens to contain.
+## True once a saved selection has been restored: saved config wins over the
+## host environment's own SSAO state.
 var _config_loaded: bool = false
-## True once the user changes a mode or setting: stop mirroring the host.
+## True once the user changes a selection: stop mirroring the host.
 var _user_modified: bool = false
-## True while restore() loads the saved state: boot must not look like a user
-## edit, or the boot applier would rewrite grt_config.ini and replace a saved
-## mode whose optional module is currently deleted with the fallback mode.
+## True while restore() applies a saved selection: boot must not look like a
+## user edit (it would make a later save rewrite the saved selection).
 var _restoring: bool = false
 var _env: Environment
 var _camera: Camera3D
-var _modules: Dictionary = {}  # Mode -> module instance
-var _settings: Dictionary = {
-	Mode.SSAO: {
-		"radius": 1.0,
-		"intensity": 2.0,
-		"power": 1.5,
-		"detail": 0.5,
-		"horizon": 0.06,
-		"sharpness": 0.98,
-		"light_affect": 0.0,
-		"ao_channel_affect": 0.0,
-	},
-}
 
 
 func _ready() -> void:
-	_detect_modules()
+	for family: String in FAMILIES:
+		_members[family] = {}
+		_selected[family] = "disabled"
+		_add_builtin(family, "disabled")
+		for member_id: String in ENABLE_FLAGS.get(family, {}):
+			_add_builtin(family, member_id)
+	_discover_modules()
+
+
+func _add_builtin(family: String, id: String) -> void:
+	_members[family][id] = {"title": EFFECT_TITLES.get(id, id.capitalize()),
+		"module": null}
+
+
+## Probes MODULES_DIR: one member per subdirectory whose .gd script extends
+## CompositorEffect and speaks the settings contract. Registers each module's
+## settings interface so its tuning survives selection switches and module
+## state resets between runs.
+func _discover_modules() -> void:
+	if settings == null or not DirAccess.dir_exists_absolute(MODULES_DIR):
+		return
+	var dirs: PackedStringArray = DirAccess.get_directories_at(MODULES_DIR)
+	for dir_name: String in dirs:
+		if _members["ao"].has(dir_name):
+			continue
+		var module: CompositorEffect = _load_module(MODULES_DIR + "/" + dir_name)
+		if module == null:
+			continue
+		var title: String = EFFECT_TITLES.get(dir_name, dir_name.capitalize())
+		_members["ao"][dir_name] = {"title": title, "module": module,
+			"provider": GRTModuleEffectProvider.new(module, "ao", dir_name, title)}
+		settings.register_provider(_members["ao"][dir_name]["provider"])
+
+
+## Loads the first CompositorEffect script in `dir` (not recursive).
+func _load_module(dir: String) -> CompositorEffect:
+	var files: PackedStringArray = DirAccess.get_files_at(dir)
+	for file_name: String in files:
+		if not file_name.ends_with(".gd"):
+			continue
+		var path: String = dir + "/" + file_name
+		var script: GDScript = load(path)
+		if script == null or script.get_instance_base_type() != &"CompositorEffect":
+			continue
+		var module: Variant = script.new()
+		if module is CompositorEffect:
+			return module
+		push_warning("GRT: module script %s is not a CompositorEffect" % path)
+	return null
 
 
 ## Re-points the effects at the host's environment and the camera that renders
-## the tuned view. A host that swaps either loses neither the active mode nor
-## the camera it is attached to.
+## the tuned view. A host that swaps either loses neither the selection nor
+## the camera the active effect is attached to.
 func configure(env: Environment, camera: Camera3D) -> void:
-	var env_changed: bool = _env != null and env != _env
-	# A freed camera counts as changed too. A freed Object compares equal to
-	# null in Variant comparisons, so the freed reference is normalized first:
-	# without this, handing the effects back after the session's fly camera
-	# was freed looked like a no-op and the active module effect stayed
-	# attached only to the dead camera (AO toggling with the overlay).
+	var env_changed: bool = env != (_env if is_instance_valid(_env) else null)
+	# A freed camera (freed with a previous scene) also counts as changed.
 	var cam_changed: bool = camera != (_camera if is_instance_valid(_camera) else null)
 	_env = env
 	_camera = camera
-	GRTLog.debug("effects configure: env=%s camera=%s changed=%s" % [env, camera, cam_changed])
-	# Read the scene's existing AO state before any saved config is restored. A
-	# host game that already has SSAO on keeps its mode and values instead of
-	# GRT forcing its own defaults onto the environment. A host may also swap
-	# its environment shortly after startup, so re-read while nothing has been
+	GRTLog.debug("effects configure: env=%s camera=%s changed=%s" % [env, camera,
+			env_changed or cam_changed])
+	# Read the scene's existing AO state before any saved config is restored.
+	# A host game that already has SSAO on keeps that selection instead of GRT
+	# forcing its own defaults onto the environment. A host may also swap its
+	# environment shortly after startup, so re-read while nothing has been
 	# restored or edited yet.
 	if env != _adopted_env and not _config_loaded and not _user_modified:
-		_adopt_environment_ssao()
-	if env_changed and (_config_loaded or _user_modified):
-		# Replay the active mode onto the replacement environment (only once
-		# the user or a saved config actually chose it).
-		match _mode:
-			Mode.SSAO:
-				_apply_ssao_settings()
-			_:
-				if _env != null:
-					_env.ssao_enabled = false
-	if cam_changed and _modules.has(_mode):
-		# Re-attach the active module to the live camera. This is what makes a
-		# saved module mode actually visible again after a scene change: the
-		# effect used to stay attached to the previous scene's camera (or die
-		# with it) while the panel kept reporting the mode as selected.
-		_activate_module(_mode)
+		_adopt_environment_state()
+	if env_changed and _env != null and (_config_loaded or _user_modified):
+		# Replay the selections onto the replacement environment (the enable
+		# flags: module effects follow the camera, property rows follow the
+		# environment through the settings facade's own replay). A host that
+		# swaps its environment before anything is restored or edited keeps
+		# the replacement as-is — adoption re-reads it below.
+		for family: String in FAMILIES:
+			_apply_enable_flags(family)
+	if cam_changed:
+		_activate_current("ao")
 
 
-func _adopt_environment_ssao() -> void:
+## Mirrors the host environment's feature flags into the selections: SSAO on
+## selects the built-in AO effect, SSIL/SDFGI on select those GI members.
+## Values need no adoption — the environment interface's baseline IS the
+## scene's own state. With two flags on (a host may run SSIL AND SDFGI), the
+## first family member wins; selecting later makes the family exclusive.
+func _adopt_environment_state() -> void:
 	_adopted_env = _env
 	if _env == null:
 		return
-	for entry: Dictionary in SSAO_SCHEMA:
-		var key: String = entry["key"]
-		var value: Variant = _env.get("ssao_" + key)
-		if value != null:
-			_settings[Mode.SSAO][key] = value
-	_mode = Mode.SSAO if bool(_env.get("ssao_enabled")) else Mode.DISABLED
+	for family: String in FAMILIES:
+		var flags: Dictionary = ENABLE_FLAGS.get(family, {})
+		var selected: String = "disabled"
+		for member_id: String in flags:
+			if bool(_env.get(flags[member_id])):
+				selected = member_id
+				break
+		if _selected[family] != selected:
+			_selected[family] = selected
+			_activate_current(family)
+	GRTLog.debug("effects adoption: selections=%s" % [_selected])
 
 
-# --- Mode management -------------------------------------------------------
-
-
-func _detect_modules() -> void:
-	_try_module(Mode.XEGTAO, XEGTAO_SCRIPT)
-	_try_module(Mode.CORTAO, CORTAO_SCRIPT)
-
-
-func _try_module(mode: int, script_path: String) -> void:
-	if available_modes.has(mode):
+## Applies a family's enable flags to the live environment: the selected
+## member's flag on, every sibling's off. This is what makes family selection
+## exclusive (SSIL vs SDFGI) and what hands the flags back on env swaps.
+func _apply_enable_flags(family: String) -> void:
+	if _env == null:
 		return
-	if not ResourceLoader.exists(script_path):
+	var flags: Dictionary = ENABLE_FLAGS.get(family, {})
+	var selected: String = _selected.get(family, "")
+	for member_id: String in flags:
+		_env.set(flags[member_id], member_id == selected)
+
+
+# --- Family selection API ---------------------------------------------------
+
+
+func get_effect(family: String) -> String:
+	return _selected.get(family, "")
+
+
+func get_effect_title(family: String) -> String:
+	var member: Dictionary = _current(family)
+	return member["title"] if not member.is_empty() else ""
+
+
+## Display title for any selectable member of a family (selector, notes).
+func get_title(family: String, id: String) -> String:
+	var member: Dictionary = _members.get(family, {}).get(id, {})
+	return member["title"] if not member.is_empty() else id.capitalize()
+
+
+func available_effects(family: String) -> Array[String]:
+	var out: Array[String] = []
+	for id: String in _members.get(family, {}):
+		out.append(id)
+	return out
+
+
+func get_effect_hint(family: String) -> String:
+	var member: Dictionary = _current(family)
+	var module: CompositorEffect = member.get("module")
+	if module == null or not is_instance_valid(module):
+		return ""
+	return module.get_hint() if module.has_method("get_hint") else ""
+
+
+## A family member's CompositorEffect instance (null for built-ins).
+func get_module(family: String, id: String) -> CompositorEffect:
+	var member: Dictionary = _members.get(family, {}).get(id, {})
+	return member.get("module")
+
+
+## Selects an effect for a family: deactivates the previous one, activates the
+## new one, and announces the change. A restore routes through here too.
+func set_effect(family: String, id: String) -> void:
+	var pool: Dictionary = _members.get(family, {})
+	if not pool.has(id):
+		push_warning("GRT: %s effect not available: %s" % [family, id])
 		return
-	var module_script: GDScript = load(script_path)
-	if module_script == null:
+	if _selected.get(family, "") == id:
 		return
-	if module_script.get_instance_base_type() != &"CompositorEffect":
-		push_warning("AO module %s does not extend CompositorEffect, ignoring." % script_path)
-		return
-	var module: Variant = module_script.new()
-	_modules[mode] = module
-	available_modes.append(mode)
-
-
-func get_mode() -> int:
-	return _mode
-
-
-func get_mode_name(mode: int) -> String:
-	return MODE_NAMES.get(mode, "Unknown")
-
-
-func set_mode(mode: int) -> void:
-	if not available_modes.has(mode):
-		push_warning("AO mode not available: %d" % mode)
-		return
-	if mode == _mode:
-		return
-	_mode = mode
+	var previous: Dictionary = _current(family)
+	_selected[family] = id
 	if not _restoring:
 		_user_modified = true
-
-	match mode:
-		Mode.DISABLED:
-			if _env != null:
-				_env.ssao_enabled = false
-		Mode.SSAO:
-			_apply_ssao_settings()
-		_:
-			if _env != null:
-				_env.ssao_enabled = false
-			_activate_module(mode)
-
-	# Deactivate and detach any module effects that are not the new mode
-	# (future proofing): an effect left in the compositor's array stays there
-	# even while inactive.
-	for other: int in _modules:
-		if other != mode:
-			_detach_module(other)
-
+	if not previous.is_empty() and previous.get("module") != null \
+			and is_instance_valid(previous["module"]):
+		_detach_module(previous["module"])
+	# Exclusive family: the selected member's flag on, siblings off — enabling
+	# SSIL disables SDFGI, enabling SSAO leaves GI alone, and so on.
+	_apply_enable_flags(family)
+	_activate_current(family)
 	if not _restoring:
-		mode_changed.emit(mode)
+		selection_changed.emit(family)
 
 
-## Activates a module effect: attaches it to the camera's Compositor, applies
-## the mode's stored settings, then enables it.
-func _activate_module(mode: int) -> void:
-	GRTLog.debug("effects activate module: mode=%d camera=%s" % [mode, _camera])
-	var module: Variant = _modules.get(mode)
-	if module == null:
+func _current(family: String) -> Dictionary:
+	return _members.get(family, {}).get(_selected.get(family, ""), {})
+
+
+## Applies the selection's renderer state for the live targets: built-ins via
+## the environment flag, modules via compositor attach + saved overrides.
+func _activate_current(family: String) -> void:
+	var id: String = _selected.get(family, "")
+	var member: Dictionary = _current(family)
+	if member.is_empty():
 		return
+	var module: CompositorEffect = member.get("module")
+	if module == null or not is_instance_valid(module):
+		return  # Built-ins activate through the family's enable flags alone.
 	var compositor: Compositor = _ensure_compositor()
 	if compositor != null:
 		# Engine array properties return copies; mutate then assign back.
@@ -205,18 +277,18 @@ func _activate_module(mode: int) -> void:
 		if not effects.has(module):
 			effects.append(module)
 			compositor.compositor_effects = effects
-	_apply_module_settings(mode)
-	module.set_active(true)
+	# Bring the module's saved tuning with it (interface overrides replay).
+	if settings != null:
+		settings.apply_overrides(id)
+	if module.has_method("set_active"):
+		module.set_active(true)
+	GRTLog.debug("effects activate: %s camera=%s" % [id, _camera])
 
 
 ## Detaches a module effect from the camera's Compositor and deactivates it,
-## so a switched-away mode leaves nothing behind in the compositor array.
-func _detach_module(mode: int) -> void:
-	var module: Variant = _modules.get(mode)
-	if module == null:
-		return
-	if _camera != null and is_instance_valid(_camera) \
-			and _camera.compositor != null:
+## so a switched-away family member leaves nothing behind in the array.
+func _detach_module(module: CompositorEffect) -> void:
+	if _camera != null and is_instance_valid(_camera) and _camera.compositor != null:
 		var compositor: Compositor = _camera.compositor
 		var effects: Array[CompositorEffect] = compositor.compositor_effects
 		var index: int = effects.find(module)
@@ -236,122 +308,25 @@ func _ensure_compositor() -> Compositor:
 	return _camera.compositor
 
 
-## Seeds and applies the stored per-mode settings from the module's schema.
-func _apply_module_settings(mode: int) -> void:
-	if not _settings.has(mode):
-		_settings[mode] = {}
-	var mode_settings: Dictionary = _settings[mode]
-	var module: Variant = _modules.get(mode)
-	if module != null and mode_settings.is_empty():
-		for entry: Dictionary in get_mode_schema(mode):
-			mode_settings[entry["key"]] = entry.get("default")
-	for key: String in mode_settings:
-		if module.has_method("apply_setting"):
-			module.apply_setting(key, mode_settings[key])
+# --- Persistence ------------------------------------------------------------
 
 
-func get_mode_hint(mode: int) -> String:
-	var module: Variant = _modules.get(mode)
-	if module != null and module.has_method("get_hint"):
-		return module.get_hint()
-	return ""
-
-
-func get_mode_schema(mode: int) -> Array:
-	match mode:
-		Mode.SSAO:
-			return SSAO_SCHEMA
-		_:
-			var module: Variant = _modules.get(mode)
-			if module != null and module.has_method("get_schema"):
-				return module.get_schema()
-	return []
-
-
-func get_setting(mode: int, key: String) -> Variant:
-	var mode_settings: Dictionary = _settings.get(mode, {})
-	return mode_settings.get(key)
-
-
-func apply_setting(mode: int, key: String, value: Variant) -> void:
-	if not _settings.has(mode):
-		_settings[mode] = {}
-	_settings[mode][key] = value
-	if not _restoring:
-		_user_modified = true
-	if mode == _mode:
-		_apply_setting_live(mode, key, value)
-
-
-func _apply_setting_live(mode: int, key: String, value: Variant) -> void:
-	match mode:
-		Mode.SSAO:
-			if _env != null:
-				_env.set("ssao_" + key, value)
-		_:
-			var module: Variant = _modules.get(mode)
-			if module != null and module.has_method("apply_setting"):
-				module.apply_setting(key, value)
-	if not _restoring:
-		mode_settings_changed.emit(mode)
-
-
-func _apply_ssao_settings() -> void:
-	if _env == null:
-		return
-	_env.ssao_enabled = true
-	for key: String in _settings[Mode.SSAO]:
-		_env.set("ssao_" + key, _settings[Mode.SSAO][key])
-
-
-# --- Persistence (grt_config.ini) ------------------------------------------
-
-
-## Snapshot of the active mode and every mode's settings, for persistence.
-## Scene toggles are serialized by GRTSceneToggles and merged into the same
-## "ao" dict by GRTAutoload.save_settings(), keeping the ini shape unchanged.
+## Snapshot of the per-family selection, for the ini's settings.effects dict.
 func serialize() -> Dictionary:
-	var modes: Dictionary = {}
-	for mode: int in _settings:
-		modes[str(mode)] = _settings[mode].duplicate()
-	return {
-		"mode": _mode,
-		"settings": modes,
-	}
+	var out: Dictionary = {}
+	for family: String in FAMILIES:
+		out[family] = _selected.get(family, "disabled")
+	return out
 
 
-## Restores a snapshot. Settings for modes whose module is missing are still
-## stored but silently inert (no warning — the module may simply not be
-## running); a saved mode is only activated if it is available. A "toggles" key
-## in the same dict (the pre-split shape) is ignored here.
+## Restores a saved selection. An id whose module is missing is ignored
+## (silently — the module may simply not be installed); the family keeps its
+## current selection, and the saved selection is not rewritten.
 func restore(data: Dictionary) -> void:
 	_restoring = true
 	_config_loaded = true
-	var modes: Dictionary = data.get("settings", {})
-	for mode_key: String in modes:
-		var mode := int(mode_key)
-		var mode_settings: Dictionary = modes[mode_key]
-		for key: String in mode_settings:
-			apply_setting(mode, key, mode_settings[key])
-	var saved_mode: int = int(data.get("mode", Mode.DISABLED))
-	if available_modes.has(saved_mode):
-		set_mode(saved_mode)
+	for family: String in data:
+		if _members.has(family) and _members[family].has(data[family]):
+			set_effect(family, data[family])
 	_restoring = false
 	state_restored.emit()
-
-
-# --- Godot 4.8 multi-bounce AO (project setting, restart required) ---------
-
-
-static func multi_bounce_supported() -> bool:
-	var version: Dictionary = Engine.get_version_info()
-	return version["major"] > 4 or (version["major"] == 4 and version["minor"] >= 8)
-
-
-func is_multi_bounce_enabled() -> bool:
-	return ProjectSettings.get_setting(MULTI_BOUNCE_SETTING, false)
-
-
-func set_multi_bounce_enabled(enabled: bool) -> void:
-	ProjectSettings.set_setting(MULTI_BOUNCE_SETTING, enabled)
-	ProjectSettings.save()

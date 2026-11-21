@@ -31,8 +31,8 @@ const UI_LAYER_RECHECK := 2.0
 ## tree; provides the shared providers and the ini store.
 var autoload: GRTAutoload
 ## When false, panel changes stay session-only (testing): nothing is written
-## to grt_config.ini. Seeded from the overlay's meta setting at open; tools
-## may also set it directly without touching the stored meta.
+## to grt_config.ini. Seeded from the overlay's persist preference at open;
+## tools may also set it directly without touching the stored preference.
 var persist: bool = true
 ## When true, the next pressed key is captured as the new overlay hotkey
 ## (Esc cancels). Driven by the panel's hotkey button, forwarded by the
@@ -44,7 +44,6 @@ var scope: int = Scope.GLOBAL
 
 var effects: GRTEffects
 var toggles: GRTSceneToggles
-var render_options: GRTRenderOptions
 ## The host view the session drives: level root, environment, sun and lights.
 ## Its camera is the session's fly camera while the session is open.
 var scene: GRTScene
@@ -91,25 +90,23 @@ func _ready() -> void:
 			get_tree().root)
 	scene.sun = GRTScene.resolve_sun(scene.level_root, get_tree().root)
 	scene.lights = GRTScene.find_lights(get_tree().root)
-	persist = autoload.meta_get("persist", true)
+	persist = bool(autoload.prefs.get_value("persist", true))
 	# The fly camera starts where the game's view is right now: transform and
 	# FOV copied from whatever camera is current at open.
 	camera = GRTFlyCamera.spawn(_prev_camera, self)
 	scene.camera = camera
 	_wire_camera()
+	autoload.ensure_settings(scene.environment, get_viewport(), scene.sun)
 	effects = autoload.ensure_effects(scene.environment, camera)
 	toggles = autoload.ensure_toggles(scene.environment, scene.lights,
 			scene.level_root)
-	render_options = autoload.ensure_render_options(get_viewport(),
-			scene.environment, scene.sun)
 
 	_create_ui_layer()
 	_build_ui.call_deferred()
 
-	effects.mode_changed.connect(_queue_save)
-	effects.mode_settings_changed.connect(_queue_save)
+	effects.selection_changed.connect(_queue_save)
 	toggles.feature_state_changed.connect(_queue_save)
-	render_options.settings_changed.connect(_queue_save)
+	autoload.settings.settings_changed.connect(_queue_save)
 
 	# Re-check the layer priority and state once the tree settles.
 	_reconcile.call_deferred()
@@ -220,8 +217,9 @@ func _refresh_scene_refs() -> bool:
 		effects.configure(scene.environment, camera)
 	if toggles != null:
 		toggles.configure(scene.environment, scene.lights, scene.level_root)
-	if render_options != null:
-		render_options.configure(get_viewport(), scene.environment, scene.sun)
+	# Re-point the settings providers at the live environment/viewport/sun
+	# (a target change captures a fresh baseline and replays the overrides).
+	autoload.ensure_settings(scene.environment, get_viewport(), scene.sun)
 	if panel != null:
 		panel.retarget_sun(scene.sun)
 	return true
@@ -273,7 +271,7 @@ func _build_ui() -> void:
 	panel.name = "GRTPanel"
 	panel.theme = _default_theme
 	_ui_layer.add_child(panel)
-	panel.setup(effects, toggles, camera, scene.sun, render_options)
+	panel.setup(effects, toggles, camera, scene.sun, autoload.settings)
 	panel.setup_tuner(self)
 	hud = GRTHud.new()
 	hud.name = "GRTHud"
@@ -371,15 +369,15 @@ func handle_key(event: InputEvent) -> bool:
 		KEY_K:
 			toggles.toggle_sky()
 		KEY_1, KEY_2, KEY_3, KEY_4:
-			var modes: Array[int] = effects.available_modes
+			var ids: Array[String] = effects.available_effects("ao")
 			var index: int = event.physical_keycode - KEY_1
-			if index >= 0 and index < modes.size():
-				effects.set_mode(modes[index])
+			if index >= 0 and index < ids.size():
+				effects.set_effect("ao", ids[index])
 		KEY_TAB:
-			var modes: Array[int] = effects.available_modes
-			if modes.size() > 0:
-				var index: int = modes.find(effects.get_mode())
-				effects.set_mode(modes[(index + 1) % modes.size()])
+			var ids: Array[String] = effects.available_effects("ao")
+			if ids.size() > 0:
+				var index: int = ids.find(effects.get_effect("ao"))
+				effects.set_effect("ao", ids[(index + 1) % ids.size()])
 		_:
 			return false  # Not ours: let the (paused) game's autoloads see it.
 	return true
@@ -429,8 +427,7 @@ func capture_hotkey_key(event: InputEventKey) -> void:
 			+ (2 if event.alt_pressed else 0) \
 			+ (4 if event.shift_pressed else 0) \
 			+ (8 if event.meta_pressed else 0)
-	autoload.set_tuner_meta("hotkey_key", event.physical_keycode)
-	autoload.set_tuner_meta("hotkey_mods", mods)
+	autoload.prefs.set_hotkey(event.physical_keycode, mods)
 	if panel != null:
 		panel.refresh_hotkey_label()
 
@@ -454,8 +451,9 @@ func _toggle_fullscreen() -> void:
 
 
 ## Batches a burst of setting changes into one ini write per frame. (Default
-## arg so it can hang on signals with and without a mode parameter.)
-func _queue_save(_mode: int = 0) -> void:
+## arg so it can hang on signals with and without a parameter — the effects'
+## selection_changed passes the family string, others pass nothing.)
+func _queue_save(_detail: Variant = null) -> void:
 	if _save_queued:
 		return
 	_save_queued = true
@@ -465,11 +463,11 @@ func _queue_save(_mode: int = 0) -> void:
 func _save() -> void:
 	_save_queued = false
 	if not persist or effects == null or toggles == null \
-			or render_options == null:
+			or autoload.settings == null:
 		return
 	if autoload.store == null:
 		return
 	var section: String = GRTConfigStore.GLOBAL_SECTION
 	if scope == Scope.THIS_SCENE:
 		section = GRTConfigStore.scene_section_for(get_tree().current_scene)
-	autoload.save_settings(section, effects, toggles, render_options)
+	autoload.save_state(section)

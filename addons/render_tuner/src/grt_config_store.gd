@@ -3,7 +3,14 @@ extends RefCounted
 ## Persistence for Render Tuner settings: a single grt_config.ini holding a
 ## [global] section plus one section per scene, keyed by the scene file path
 ## (e.g. [res://src/main.tscn]). Load order is [global] first, then the scene
-## section overrides per key.
+## section overrides per key. Each section carries ONE key, "settings": a
+## dictionary of sub-dictionaries, one per settings provider section
+## (environment, viewport, light, rendering, project, per-effect, effects,
+## scene) plus grt (the overlay's own preferences).
+##
+## There is deliberately no migration from the pre-0.4 ini shape (separate
+## render/ao/tuner keys): those files are simply ignored, and unknown settings
+## sub-sections are never retained.
 ##
 ## File locations. The rule is "read and write the same file":
 ## - Editor and editor playtests (not `template`): `res://grt_config.ini`, so
@@ -17,6 +24,7 @@ extends RefCounted
 ## change is retried on the next save instead of being silently dropped.
 const FILE_NAME := "grt_config.ini"
 const GLOBAL_SECTION := "global"
+const SETTINGS_KEY := "settings"
 
 var _config := ConfigFile.new()
 var _path: String = ""
@@ -62,17 +70,16 @@ static func scene_section_for(scene: Node) -> String:
 	return scene.scene_file_path
 
 
-## The overlay's meta settings ([global] "tuner" dict): apply_at_start,
-## persist, overlay_in_export, hotkey_key. These are the overlay's own state
-## and are saved immediately when changed, independent of the persist toggle
-## (otherwise it could never be turned back on).
-func load_tuner() -> Dictionary:
-	var value: Variant = get_value(GLOBAL_SECTION, "tuner", {})
+## The settings dict stored for `scope`, or {} when none.
+func load_settings(scope: String) -> Dictionary:
+	var value: Variant = get_value(scope, SETTINGS_KEY, {})
 	return value if value is Dictionary else {}
 
 
-func save_tuner(meta: Dictionary) -> void:
-	set_value(GLOBAL_SECTION, "tuner", meta)
+## Replaces the settings dict stored for `scope`. The autoload composes the
+## full dict (provider sections + effects + scene + grt) before calling.
+func save_settings(scope: String, settings: Dictionary) -> void:
+	set_value(scope, SETTINGS_KEY, settings)
 	save()
 
 

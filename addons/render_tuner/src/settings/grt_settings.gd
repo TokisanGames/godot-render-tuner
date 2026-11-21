@@ -1,0 +1,305 @@
+class_name GRTSettings
+extends RefCounted
+## The keyed settings facade over the provider catalog: get_value(section,
+## key) / set_value / reset. The model is "live reads + explicit overrides +
+## delta persistence":
+##
+## - Live reads: with no override, a value is read straight from the engine
+##   (the scene's Environment, the viewport, the sun...), so the panel mirrors
+##   whatever the host scene shows and nothing is adopted silently.
+## - Explicit overrides: set_value() writes the engine live AND records the
+##   value, so it survives target swaps (a host replacing its WorldEnvironment)
+##   and is the only thing restore() writes. An override equal to the section's
+##   baseline is pruned again — setting a value back to the scene's original
+##   state is the same as resetting it.
+## - Delta persistence: serialize() stores only values that differ from the
+##   baseline captured at bind time (the scene's / engine's own state), so
+##   adopted host values are never saved and untouched tuning writes nothing.
+##
+## reset(section, key) removes the override and writes the baseline back.
+
+## Any operator-visible change (not emitted while restoring).
+signal settings_changed
+## Emitted once after restore() applied a saved config, so UI can re-read.
+signal state_restored
+
+var catalog: GRTSettingsCatalog
+
+## section -> {key -> value}: everything the operator (or a saved config)
+## explicitly set this session.
+var _overrides: Dictionary = {}
+## True while restore() applies a saved config: mass-applies must not look
+## like user edits (each set would otherwise trigger an ini write).
+var _restoring: bool = false
+
+
+func _init() -> void:
+	catalog = GRTSettingsCatalog.new()
+	# Compose the engine's built-in interfaces. This is the only wiring point:
+	# each interface owns its sections and parameter names; the catalog and
+	# panel stay generic. Module interfaces register later (effects discovery)
+	# into the sections these create.
+	catalog.register(GRTPropertyEnum.for_environment())
+	catalog.register(GRTPropertyEnum.for_viewport())
+	catalog.register(GRTPropertyEnum.for_light())
+	catalog.register(GRTRenderingServerSettings.new())
+	catalog.register(GRTProjectSettings.new())
+
+
+## Registered later by GRTEffects for each discovered module effect.
+func register_provider(provider: GRTSettingsProvider) -> void:
+	catalog.register(provider)
+
+
+# --- Keyed API --------------------------------------------------------------
+
+
+## The effective value: an explicit override if one exists, else the live
+## engine value, else the section baseline. Null when the section/key is not
+## registered or the provider has no target yet.
+func get_value(section: String, key: String) -> Variant:
+	var provider: GRTSettingsProvider = catalog.get_provider(section)
+	if provider == null or not provider.has_key(key):
+		return null
+	if _overrides.get(section, {}).has(key):
+		return _overrides[section][key]
+	var live: Variant = provider.get_live(key)
+	if live != null:
+		return live
+	return provider.get_baseline(key)
+
+
+## Writes the value through to the live engine and records the override.
+func set_value(section: String, key: String, value: Variant) -> void:
+	var provider: GRTSettingsProvider = catalog.get_provider(section)
+	if provider == null or not provider.has_key(key):
+		return
+	provider.set_live(key, value)
+	if value == null or value == provider.get_baseline(key):
+		# Back at the section's original state: drop the override.
+		_overrides.get(section, {}).erase(key)
+	else:
+		if not _overrides.has(section):
+			_overrides[section] = {}
+		_overrides[section][key] = value
+	if not _restoring:
+		settings_changed.emit()
+
+
+## Removes the override and writes the key's default (the engine's own
+## default for generated properties, the module's constructed state, the
+## seeded engine setting) through to the live engine. No write when neither
+## default nor baseline is known.
+func reset(section: String, key: String) -> void:
+	var provider: GRTSettingsProvider = catalog.get_provider(section)
+	if provider == null or not provider.has_key(key):
+		return
+	var value: Variant = provider.get_default(key)
+	if value == null:
+		value = provider.get_baseline(key)
+	if value == null:
+		return
+	_overrides.get(section, {}).erase(key)
+	provider.set_live(key, value)
+	if not _restoring:
+		settings_changed.emit()
+
+
+## Resets every visible key of a section (the panel's group reset).
+func reset_section(section: String) -> void:
+	var provider: GRTSettingsProvider = catalog.get_provider(section)
+	if provider == null:
+		return
+	for entry: Dictionary in provider.schema:
+		if not bool(entry.get("hidden", false)):
+			reset(section, entry["key"])
+
+
+func get_baseline(section: String, key: String) -> Variant:
+	var provider: GRTSettingsProvider = catalog.get_provider(section)
+	return provider.get_baseline(key) if provider != null else null
+
+
+## The value a reset restores (the engine default where known).
+func get_default(section: String, key: String) -> Variant:
+	var provider: GRTSettingsProvider = catalog.get_provider(section)
+	return provider.get_default(key) if provider != null else null
+
+
+## One schema entry for a key, or {} when the key is not registered.
+func schema_entry(section: String, key: String) -> Dictionary:
+	var provider: GRTSettingsProvider = catalog.get_provider(section)
+	return provider.schema_entry(key) if provider != null else {}
+
+
+func get_schema(section: String) -> Array:
+	# Source-facing: the interface's own key list (module schemas, harness
+	# checks, gpu resets). The display view is sections()/get_rows().
+	var provider: GRTSettingsProvider = catalog.get_provider(section)
+	return provider.schema if provider != null else []
+
+
+func section_title(section: String) -> String:
+	return catalog.section_title(section)
+
+
+## True when the section's provider has a live engine target to read and
+## write right now (the light source without a sun anywhere, for example).
+func has_target(section: String) -> bool:
+	var provider: GRTSettingsProvider = catalog.get_provider(section)
+	return provider != null and provider.has_target()
+
+
+## The interface (source) ids in registration order — the keys of the keyed
+## API and the ini's settings sub-dictionaries.
+func sources() -> Array[String]:
+	return catalog.sources()
+
+
+# --- Display schema ---------------------------------------------------------
+#
+# Display sections merge rows from every engine interface that feeds them
+# (see GRTSettingsCatalog). Rows carry "source" + "key" — the path back to
+# this facade's keyed API. Sub-scopes are switchable views within a section;
+# family sections bind their scope to the effects model instead.
+
+
+## Display sections in priority order:
+## [{id, name, family, scopes: [{id, title}]}].
+func sections() -> Array:
+	return catalog.sections_meta()
+
+
+## All display rows of a section (across its scopes), tagged with their
+## source, scope and effect ownership.
+func get_rows(section: String) -> Array:
+	return catalog.rows(section)
+
+
+## A section renders when at least one of its rows' sources has a live target.
+func section_available(section: String) -> bool:
+	return catalog.section_available(section)
+
+
+## A section's currently selected sub-scope (persisted via ui meta).
+func get_scope(section: String) -> String:
+	return catalog.get_scope(section)
+
+
+func set_scope(section: String, scope: String) -> void:
+	if catalog.get_scope(section) == scope:
+		return
+	catalog.set_scope(section, scope)
+	if not _restoring:
+		settings_changed.emit()
+
+
+## Snapshot of the display-layout preferences (section priorities and scope
+## selections) for grt_config's ui dict.
+func ui_meta() -> Dictionary:
+	return catalog.ui_meta()
+
+
+func apply_ui_meta(meta: Dictionary) -> void:
+	catalog.apply_ui_meta(meta)
+
+
+func has_override(section: String, key: String) -> bool:
+	return _overrides.get(section, {}).has(key)
+
+
+## Pushes every override of a section through to the live engine. Used when
+## an effect activates and must bring its saved tuning with it.
+func apply_overrides(section: String) -> void:
+	var provider: GRTSettingsProvider = catalog.get_provider(section)
+	if provider == null or not _overrides.has(section):
+		return
+	for key: String in _overrides[section]:
+		if provider.has_key(key):
+			provider.set_live(key, _overrides[section][key])
+
+
+# --- Targets ----------------------------------------------------------------
+
+
+## Re-points every object-backed provider at the host's live targets. On a
+## target change the provider captures a fresh baseline FIRST (the new
+## target's own state), then the facade replays the overrides on top, so a
+## host swapping its WorldEnvironment keeps the tuning and its own look as
+## the new baseline. Returns true when any target changed.
+func rebind_targets(env: Environment, viewport: Viewport, sun: DirectionalLight3D) -> bool:
+	var changed: bool = false
+	for pair: Array in [["environment", env], ["viewport", viewport], ["light", sun]]:
+		var provider := catalog.get_provider(pair[0]) as GRTPropertyEnum
+		if provider != null and provider.bind(pair[1]):
+			provider.capture_baseline()
+			changed = true
+	# Providers without bind targets (RenderingServer, ProjectSettings) still
+	# capture their baseline once, so resets and delta persistence work.
+	for provider: GRTSettingsProvider in catalog.providers():
+		if provider.has_target() and not provider.has_baseline():
+			provider.capture_baseline()
+	# Replay overrides onto any provider that now has a live target.
+	for section: String in _overrides:
+		var provider: GRTSettingsProvider = catalog.get_provider(section)
+		if provider == null or not provider.has_target():
+			continue
+		var overrides: Dictionary = _overrides[section]
+		var pruned: Array[String] = []
+		for key: String in overrides:
+			if provider.has_key(key):
+				provider.set_live(key, overrides[key])
+				if overrides[key] == provider.get_baseline(key):
+					pruned.append(key)
+		for key: String in pruned:
+			overrides.erase(key)
+	return changed
+
+
+# --- Persistence ------------------------------------------------------------
+
+
+## Deltas only: for every available source, keys whose effective value
+## differs from the baseline. Sources with no provider (unknown, removed
+## module) are simply absent — they are never retained. Hidden rows (the
+## enable flags a family selector owns) are skipped too: their state is fully
+## determined by the selection, and persisting them could contradict it.
+func serialize() -> Dictionary:
+	var out: Dictionary = {}
+	for provider: GRTSettingsProvider in catalog.providers():
+		if not provider.is_available():
+			continue
+		var values: Dictionary = {}
+		for entry: Dictionary in provider.schema:
+			if bool(entry.get("hidden", false)):
+				continue
+			var key: String = entry["key"]
+			var value: Variant = get_value(provider.section, key)
+			if value == null or value == provider.get_baseline(key):
+				continue
+			values[key] = value
+		if values.is_empty():
+			continue
+		out[provider.section] = values
+	return out
+
+
+## Applies a saved settings dict. Sources without a provider, keys without a
+## schema entry, hidden (selector-owned) keys, and null values are ignored
+## (unknown state is never retained). Missing sections leave the live state
+## alone.
+func restore(data: Dictionary) -> void:
+	_restoring = true
+	for section: String in data:
+		var provider: GRTSettingsProvider = catalog.get_provider(section)
+		if provider == null or not (data[section] is Dictionary):
+			continue
+		var values: Dictionary = data[section]
+		for key: String in values:
+			var entry: Dictionary = provider.schema_entry(key)
+			if entry.is_empty() or bool(entry.get("hidden", false)):
+				continue
+			if values[key] != null:
+				set_value(section, key, values[key])
+	_restoring = false
+	state_restored.emit()

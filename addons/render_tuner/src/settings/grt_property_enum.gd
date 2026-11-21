@@ -1,0 +1,230 @@
+class_name GRTPropertyEnum
+extends GRTSettingsProvider
+## The generic live-Object engine interface — registered for the Environment
+## resource, the game's Viewport and the sun (a DirectionalLight3D). Each
+## bound class declares which display sections it feeds: properties are
+## enumerated from ClassDB through per-section filter prefixes (so a property
+## the running engine does not have simply does not appear — Godot 4.3 shows
+## no AgX or contact shadows; 4.7 adds SMAA — automatically), with the filter
+## also stripping the prefix from derived labels. Sections that cannot be
+## filtered use explicit key lists. Everything hardcoded lives here, in the
+## interface that owns it.
+
+## Where values go: `target.get(key)` / `target.set(key)`.
+var target: Object
+
+## Contribution specs set by the factory functions; rows are built lazily on
+## first section_contributions() (ClassDB is ready any time, but building in
+## the factory would also work — lazy keeps construction cheap).
+var _specs: Array = []
+var _built: Array = []
+
+
+## Re-points the provider at a live object. Returns true when the target
+## changed (the facade then captures a fresh baseline and replays overrides).
+## The first bind also captures the engine defaults from a fresh instance of
+## the target's class, so every row has a real default to reset to.
+func bind(object: Object) -> bool:
+	var changed: bool = object != (target if is_instance_valid(target) else null)
+	target = object
+	if changed and object != null and is_instance_valid(object) and defaults.is_empty():
+		_capture_defaults(object.get_class())
+	return changed
+
+
+## Reads the engine defaults for every schema key off a fresh instance of
+## `class_name` (the bind target's class, e.g. "Environment" or the host's
+## concrete light class).
+func _capture_defaults(class_name_str: String) -> void:
+	if not ClassDB.class_exists(class_name_str) or not ClassDB.can_instantiate(class_name_str):
+		return
+	var instance: Object = ClassDB.instantiate(class_name_str)
+	if instance == null:
+		return
+	for entry: Dictionary in schema:
+		defaults[entry["key"]] = instance.get(entry["key"])
+	if instance is Node:
+		instance.free()  # Resources are RefCounted and die with the reference
+
+
+func has_target() -> bool:
+	return target != null and is_instance_valid(target)
+
+
+func get_live(key: String) -> Variant:
+	if not has_target():
+		return null
+	return target.get(key)
+
+
+func set_live(key: String, value: Variant) -> void:
+	if has_target():
+		target.set(key, value)
+
+
+## The ClassDB class the schema is built against (the bind target may arrive
+## later, and schemas are version-gated per class, not per instance).
+func target_class_name() -> String:
+	match section:
+		"environment":
+			return "Environment"
+		"viewport":
+			return "Viewport"
+		"light":
+			return "Light3D"
+	return ""
+
+
+func section_contributions() -> Array:
+	if not _built.is_empty():
+		return _built
+	for spec: Dictionary in _specs:
+		_built.append(_build_contribution(spec))
+	return _built
+
+
+## Turns one spec into a contribution: enumerates (or takes) the keys, derives
+## labels, and tags each row with the routing metadata the catalog needs.
+func _build_contribution(spec: Dictionary) -> Dictionary:
+	var class_name_str: String = target_class_name()
+	var filters: Array = spec.get("filters", [spec.get("filter", "")])
+	var labels: Dictionary = spec.get("labels", {})
+	var overrides: Dictionary = spec.get("overrides", {})
+	var hidden: Dictionary = spec.get("hidden", {})
+	var gate_key: String = spec.get("gate_key", "")
+	var keys: Array = spec.get("keys", [])
+	if keys.is_empty() and not filters.is_empty():
+		keys = _enumerate(spec)
+	var rows: Array = []
+	for key: String in keys:
+		var label: String = GRTSchemaBuilder.derive_label(key, filters, labels)
+		var entry: Dictionary = GRTSchemaBuilder.property_entry(
+			class_name_str, key, label, overrides.get(key, {}))
+		if entry.is_empty():
+			continue
+		var row: Dictionary = build_row(entry, spec)
+		row["hidden"] = bool(hidden.get(key, false))
+		row["gate"] = key == gate_key
+		rows.append(row)
+	var contribution: Dictionary = {
+		"section": spec.get("section", {}),
+		"scope": spec.get("scope", ""),
+		"scope_title": spec.get("scope_title", ""),
+		"rows": rows,
+	}
+	# A contribution's rows join the provider's own key list once, so the
+	# facade's keyed API and the defaults capture see every key.
+	for row: Dictionary in rows:
+		if not has_key(row["key"]):
+			schema.append(row)
+	return contribution
+
+
+## ClassDB enumeration for a filter spec: every stored property of the bound
+## class under one of the spec's filters.
+func _enumerate(spec: Dictionary) -> Array[String]:
+	var out: Array[String] = []
+	for filter: String in spec.get("filters", [spec.get("filter", "")]):
+		for key: String in GRTSchemaBuilder.property_keys(target_class_name(), filter):
+			if not out.has(key):
+				out.append(key)
+	return out
+
+
+static func for_environment() -> GRTPropertyEnum:
+	var provider := GRTPropertyEnum.new()
+	provider.section = "environment"
+	provider.title = "Environment"
+	provider._specs = [
+		{
+			"section": {"id": "ao", "name": "Ambient Occlusion", "priority": 0,
+				"family": "ao"},
+			"scope": "ssao", "effect": "ssao", "filters": ["ssao_"],
+			"hidden": {"ssao_enabled": true},
+			"labels": {"ssao_light_affect": "Affect Direct Light"},
+		},
+		{
+			"section": {"id": "gi", "name": "Global Illumination", "priority": 1,
+				"family": "gi"},
+			"scope": "ssil", "effect": "ssil", "filters": ["ssil_"],
+			"hidden": {"ssil_enabled": true},
+		},
+		{
+			"section": {"id": "gi"},
+			"scope": "sdfgi", "effect": "sdfgi", "filters": ["sdfgi_"],
+			"hidden": {"sdfgi_enabled": true},
+		},
+		{
+			"section": {"id": "ssr", "name": "Screen-space reflections",
+				"priority": 2},
+			"filters": ["ssr_"], "gate_key": "ssr_enabled",
+			"overrides": {
+				"ssr_fade_in": {"min": 0.0, "max": 1.0, "step": 0.01},
+				"ssr_fade_out": {"min": 0.0, "max": 1.0, "step": 0.01},
+			},
+		},
+		{
+			"section": {"id": "tonemap", "name": "Tonemap", "priority": 3},
+			"filters": ["tonemap_"],
+		},
+		{
+			"section": {"id": "ambient", "name": "Ambient light", "priority": 4},
+			"filters": ["ambient_light_"],
+		},
+		{
+			"section": {"id": "glow", "name": "Glow", "priority": 5},
+			"filters": ["glow_"], "gate_key": "glow_enabled",
+		},
+		{
+			"section": {"id": "adjust", "name": "Color adjustments", "priority": 6},
+			"filters": ["adjustment_"], "gate_key": "adjustment_enabled",
+		},
+	]
+	return provider
+
+
+static func for_viewport() -> GRTPropertyEnum:
+	var provider := GRTPropertyEnum.new()
+	provider.section = "viewport"
+	provider.title = "Viewport"
+	provider._specs = [
+		{
+			# No shared prefix on these keys: the interface owns the list.
+			"section": {"id": "aa", "name": "Anti-aliasing", "priority": 7},
+			"keys": ["use_taa", "msaa_3d", "screen_space_aa", "use_debanding"],
+			"labels": {
+				"use_taa": "TAA", "msaa_3d": "MSAA (3D)",
+				"screen_space_aa": "Screen-space AA", "use_debanding": "Debanding",
+			},
+		},
+	]
+	return provider
+
+
+static func for_light() -> GRTPropertyEnum:
+	var provider := GRTPropertyEnum.new()
+	provider.section = "light"
+	provider.title = "Light"
+	provider._specs = [
+		{
+			"section": {"id": "light", "name": "Lighting / shadows", "priority": 8},
+			"filters": ["light_"], "gate_exempt": true,
+			"labels": {"light_energy": "Energy", "light_color": "Color",
+				"light_indirect_energy": "Indirect Energy", "light_specular": "Specular"},
+		},
+		{
+			"section": {"id": "light"},
+			"filters": ["directional_shadow_", "shadow_"], "gate_key": "shadow_enabled",
+			"labels": {
+				"shadow_enabled": "Shadows",
+				"shadow_blur": "Blur", "shadow_bias": "Bias",
+				"shadow_normal_bias": "Normal Bias", "shadow_opacity": "Opacity",
+				"directional_shadow_mode": "Shadow Mode",
+				"directional_shadow_max_distance": "Max Distance",
+				"directional_shadow_fade_start": "Fade Start",
+				"shadow_contact_shadows_allow": "Contact Shadows",
+				"shadow_contact_shadows_blur": "Contact Shadow Blur",
+			},
+		},
+	]
+	return provider
