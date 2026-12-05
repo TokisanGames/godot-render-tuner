@@ -1,20 +1,33 @@
 class_name GRTScene
 extends RefCounted
-## A resolved view of the host scene: the level root and everything the tuner
-## drives through it (environment, sun, all directional lights and the camera
-## that renders the view). Resolution is deliberately read-only: finders never
-## create nodes in the host scene; the environment fallback may create the
-## world's in-memory Environment, which the engine would create anyway.
+## Core's single resolved view of the host game: the level root, the viewport
+## that renders the game's 3D, the game's own camera, the camera that renders
+## right now (the session's fly camera while one is open), and the
+## environment, sun and directional lights that view uses. The autoload owns
+## the only instance and re-resolves it on tree events (GRTAutoload.retarget);
+## every consumer — settings providers, effects, scene toggles, the session —
+## reads its targets from here instead of resolving its own.
 ##
-## Finders are static so the autoload can use them on a bare scene or on the
-## root window without keeping a GRTScene alive. A session owns one instance and
-## calls resolve() whenever the host may have replaced its scene content.
+## Resolution is deliberately read-only: finders never create nodes in the
+## host scene; the environment fallback may create the world's in-memory
+## Environment, which the engine would create anyway. The finders are static
+## so tools and one-off callers can use them without an instance.
 
 var level_root: Node
+## The viewport the game's 3D renders through (a SubViewport for games that
+## render into one; the root window otherwise).
+var viewport: Viewport
+## The game's own camera. While a session overrides the view this stays the
+## camera the session took over from (the game's camera is no longer current,
+## so it could not be found again by asking the viewport).
+var host_camera: Camera3D
+## Set by a tuner session to its fly camera; null while the game owns the view.
+var camera_override: Camera3D
+## The camera that renders the view: camera_override if set, else host_camera.
+var camera: Camera3D
 var environment: Environment
 var sun: DirectionalLight3D
 var lights: Array[DirectionalLight3D] = []
-var camera: Camera3D
 
 
 ## The Environment to configure: a WorldEnvironment's resource if `root` has
@@ -171,28 +184,53 @@ static func resolve_sun(level_root: Node, tree_root: Node,
 	return null
 
 
-## Re-reads the host view. `camera_override` is the session's own camera while
-## a session owns the view; otherwise the live viewport camera is used. Returns
-## true when any resolved reference changed.
-func resolve(level: Node, tree_root: Node, camera_override: Camera3D = null) -> bool:
-	var new_level: Node = level if is_instance_valid(level) else null
-	var new_camera: Camera3D = find_camera(tree_root)
-	if is_instance_valid(camera_override):
-		new_camera = camera_override
+## Re-reads the host view from `tree`. The level root is the tree's current
+## scene (the root window until one is assigned); the camera is the session override if one is set, else the game
+## viewport's current camera. Returns true when any resolved reference
+## changed (freed objects count as changed).
+func resolve(tree: SceneTree) -> bool:
+	var tree_root: Window = tree.root
+	# Before Main::start assigns the current scene, the root stands in (the
+	# boot scene's nodes are already under it).
+	var new_level: Node = tree.current_scene if tree.current_scene != null else tree_root
+	var override: Camera3D = camera_override if is_instance_valid(camera_override) else null
+	var new_host: Camera3D = null
+	if override != null:
+		# The game's camera is hidden behind the override: keep the one the
+		# session took over from.
+		new_host = host_camera if is_instance_valid(host_camera) else null
+	else:
+		new_host = find_camera(tree_root)
+	var new_camera: Camera3D = override if override != null else new_host
+	var new_viewport: Viewport = null
+	if new_camera != null and new_camera.is_inside_tree():
+		new_viewport = new_camera.get_viewport()
+	else:
+		new_viewport = find_game_viewport(tree_root)
 	var new_environment: Environment = resolve_environment(new_level, tree_root, new_camera)
 	var new_sun: DirectionalLight3D = resolve_sun(new_level, tree_root, new_camera)
 	var new_lights: Array[DirectionalLight3D] = find_lights(tree_root, camera_world(new_camera))
-	var changed: bool = new_level != level_root \
+	var changed: bool = new_level != _valid(level_root) \
+			or new_viewport != _valid(viewport) \
+			or new_host != _valid(host_camera) \
+			or new_camera != _valid(camera) \
 			or new_environment != environment \
-			or new_sun != sun \
-			or new_camera != camera \
+			or new_sun != _valid(sun) \
 			or new_lights != lights
 	level_root = new_level
+	viewport = new_viewport
+	host_camera = new_host
+	camera = new_camera
 	environment = new_environment
 	sun = new_sun
 	lights = new_lights
-	camera = new_camera
 	return changed
+
+
+## `object` if it is still alive, else null: a freed Object compares equal to
+## null only through is_instance_valid, so comparisons go through this.
+static func _valid(object: Variant) -> Object:
+	return object if is_instance_valid(object) else null
 
 
 ## The World3D `camera` renders, or null (no camera / not in the tree).

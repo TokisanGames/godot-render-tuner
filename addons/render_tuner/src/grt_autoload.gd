@@ -25,6 +25,10 @@ const PLUGIN_PATH := "res://addons/render_tuner/plugin.cfg"
 @export_custom(PROPERTY_HINT_NONE, "", PROPERTY_USAGE_EDITOR | PROPERTY_USAGE_READ_ONLY)
 var version: String = "0.3.0"
 
+## Core's single resolved view of the host game (game viewport, game camera,
+## the rendering camera, environment, sun, lights, level root). Re-resolved by
+## retarget() on tree events; a session sets its camera_override.
+var scene: GRTScene
 ## The keyed settings facade over the provider catalog.
 var settings: GRTSettings
 ## The shared effects model, created lazily on first use. Child of this autoload.
@@ -48,6 +52,7 @@ func _ready() -> void:
 		return
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	store = GRTConfigStore.new()
+	scene = GRTScene.new()
 	prefs = GRTPrefs.new()
 	prefs.load(store.load_settings(GRTConfigStore.GLOBAL_SECTION).get("grt", {}))
 	prefs.prefs_changed.connect(_save_prefs)
@@ -139,27 +144,27 @@ func _schedule_apply() -> void:
 
 func _run_scheduled_apply() -> void:
 	_apply_scheduled = false
-	var scene: Node = get_tree().current_scene
+	var current: Node = get_tree().current_scene
 	# While a session is open, only re-wire the session's view: saved state
 	# must not be re-applied over the operator's live changes.
 	if tuner != null:
 		if is_instance_valid(tuner) and tuner.is_inside_tree():
 			tuner.refresh_from_tree()
 		return
-	_apply_for_scene(scene, true)
+	_apply_for_scene(current, true)
 	# A boot can schedule this before Main::start assigns current_scene; the
 	# null-scene pass still applies the [global] config via a root scan, and
 	# this extra pass picks the scene section up as soon as the scene is known.
-	if scene == null and not _reapply_scheduled:
+	if current == null and not _reapply_scheduled:
 		_reapply_scheduled = true
 		_run_reapply.call_deferred()
 
 
 func _run_reapply() -> void:
 	_reapply_scheduled = false
-	var scene: Node = get_tree().current_scene
-	if scene != null:
-		_apply_for_scene(scene, tuner == null)
+	var current: Node = get_tree().current_scene
+	if current != null:
+		_apply_for_scene(current, tuner == null)
 
 
 ## The overlay hotkey (default Alt+`, rebindable in the overlay). Detected in
@@ -299,44 +304,42 @@ func save_state(scope: String) -> void:
 	store.save_settings(scope, data)
 
 
-## Applies the saved config for `scene`. `scene` may be null when the apply
-## runs before Main::start has assigned the current scene: the scan then falls
-## back to the root window (the scene's WorldEnvironment and camera are under
-## it) and only the [global] section applies. When `allow_restore` is false (a
-## tuner session is open) the providers are still wired to the scene's
-## targets but saved state is not re-applied over the operator's live
-## changes. The restore itself is gated by the overlay's "load environment
-## settings at start" preference; reading the scene's existing state
-## (adoption) always happens so the panel mirrors reality.
-func _apply_for_scene(scene: Node = null, allow_restore: bool = true) -> void:
-	var scan_root: Node = scene if scene != null else get_tree().root
-	# While a session is open its fly camera owns the view; otherwise the
-	# game's current camera hosts the effects. The camera is found across all
-	# viewports: a game rendering through a SubViewport has none in the root.
-	var camera: Camera3D = GRTScene.find_camera(get_tree().root)
-	if tuner != null and is_instance_valid(tuner.camera):
-		camera = tuner.camera
-	var env: Environment = GRTScene.resolve_environment(scene, get_tree().root, camera)
-	if env == null:
-		GRTLog.debug("apply: no environment found for scene=%s" % scene)
+## Re-resolves Core's view of the host game and re-points every consumer at
+## it: the settings providers (environment, game viewport, sun), the effects
+## (environment + the camera that renders, which hosts module compositor
+## effects) and the scene toggles. The one place targets are resolved — boot,
+## scene changes, tree events and the tuner session all come through here.
+## Returns true when any target changed.
+func retarget() -> bool:
+	var changed: bool = scene.resolve(get_tree())
+	ensure_settings(scene.environment, scene.viewport, scene.sun)
+	ensure_effects(scene.environment, scene.camera)
+	ensure_toggles(scene.environment, scene.lights, scene.level_root)
+	if changed:
+		GRTLog.debug("retarget: level=%s viewport=%s camera=%s env=%s sun=%s"
+				% [scene.level_root, scene.viewport, scene.camera,
+				scene.environment, scene.sun])
+	return changed
+
+
+## Applies the saved config for `current` (the tree's current scene; null when
+## the apply runs before Main::start has assigned it — then only the [global]
+## section applies). When `allow_restore` is false (a tuner session is open)
+## the targets are still re-resolved but saved state is not re-applied over
+## the operator's live changes. The restore itself is gated by the overlay's
+## "load environment settings at start" preference; reading the scene's
+## existing state (adoption) always happens so the panel mirrors reality.
+func _apply_for_scene(current: Node = null, allow_restore: bool = true) -> void:
+	retarget()
+	if scene.environment == null:
+		GRTLog.debug("apply: no environment found for scene=%s" % current)
 		return
-	var sun: DirectionalLight3D = GRTScene.resolve_sun(scene, get_tree().root, camera)
-	var lights: Array[DirectionalLight3D] = GRTScene.find_lights(get_tree().root,
-			GRTScene.camera_world(camera))
-	# Viewport settings (scaling, AA, debug draw…) belong on the viewport that
-	# renders the game's 3D, which is not necessarily the root window.
-	var viewport: Viewport = camera.get_viewport() if camera != null \
-			else GRTScene.find_game_viewport(get_tree().root)
-	var level_root: Node = scene if scene != null else scan_root
-	var facade: GRTSettings = ensure_settings(env, viewport, sun)
-	var manager: GRTEffects = ensure_effects(env, camera)
-	var scene_toggles: GRTSceneToggles = ensure_toggles(env, lights, level_root)
 	var restore_on: bool = allow_restore and bool(prefs.get_value("apply_at_start", true))
-	GRTLog.debug("apply: scene=%s env=%s camera=%s session=%s restore=%s" % [scene,
-			env, camera, tuner != null, restore_on])
+	GRTLog.debug("apply: scene=%s session=%s restore=%s" % [current,
+			tuner != null, restore_on])
 	if not restore_on:
 		return
-	var section: String = GRTConfigStore.scene_section_for(scene)
+	var section: String = GRTConfigStore.scene_section_for(current)
 	# Global first, then the scene's section overrides per key.
 	var scopes: Array[String] = [GRTConfigStore.GLOBAL_SECTION]
 	if section != GRTConfigStore.GLOBAL_SECTION:
@@ -348,14 +351,14 @@ func _apply_for_scene(scene: Node = null, allow_restore: bool = true) -> void:
 		# Display-layout preferences (section order, sub-scope selections)
 		# are global panel state: apply them from the global pass only.
 		if scope == GRTConfigStore.GLOBAL_SECTION and data.has("ui"):
-			facade.apply_ui_meta(data["ui"])
+			settings.apply_ui_meta(data["ui"])
 		# Scene toggles first: the effects' state_restored signal (the UI
 		# refresh hook) then fires with every provider already restored.
-		scene_toggles.restore(data.get("scene", {}))
-		manager.restore(data.get("effects", {}))
-		facade.restore(data)
+		toggles.restore(data.get("scene", {}))
+		effects.restore(data.get("effects", {}))
+		settings.restore(data)
 		GRTLog.debug("apply: restored settings from [%s] (selection=%s)"
-				% [scope, manager.serialize()])
+				% [scope, effects.serialize()])
 
 
 func _notification(what: int) -> void:
