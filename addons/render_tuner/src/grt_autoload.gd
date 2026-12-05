@@ -56,6 +56,9 @@ var _scene_id: String = ""
 ## still re-resolve targets but must not restore the config a second time.
 var _applied_frame: int = -1
 var _reapply_scheduled: bool = false
+var _seeded: bool = false
+var _retarget_scheduled: bool = false
+var _retarget_pending: Array[GRTIntegrationProvider] = []
 
 
 func _ready() -> void:
@@ -66,6 +69,11 @@ func _ready() -> void:
 	_root = get_tree().root
 	index = GRTNodeIndex.new()
 	scene = GRTScene.new(index)
+	settings = GRTSettings.new()
+	# Plugins GRT knows ship their spec with GRT; each registers only when
+	# the project has the plugin's class. Registered before the seed so the
+	# seed indexes their nodes.
+	register_integration(GRTSky3D.spec())
 	prefs = GRTPrefs.new()
 	prefs.load(store.load_settings(GRTConfigStore.GLOBAL_SECTION).get("grt", {}))
 	prefs.prefs_changed.connect(_save_prefs)
@@ -78,6 +86,7 @@ func _ready() -> void:
 	# The one walk of the tree GRT ever does: the boot scene is already in the
 	# tree, so seed the index with it. Events keep it current from here on.
 	index.seed(get_tree().root)
+	_seeded = true
 	# Input priority: this autoload must stay the LAST root child so its
 	# `_input` hotkey handler runs before any host node's `_input`.
 	get_tree().root.child_order_changed.connect(_reassert_order)
@@ -367,6 +376,76 @@ func scene_section(current: Node = null) -> String:
 	return GRTConfigStore.scene_section_for(current)
 
 
+## Public API: registers a plugin's settings with GRT from a plain-data spec
+## (see GRTIntegrationProvider for the keys; core/integrations/grt_sky3d.gd is
+## a complete example). Needs no GRT types, so a plugin can call it guarded:
+##
+##     var grt: Node = get_node_or_null("/root/GRT")
+##     if grt:
+##         grt.register_integration({"id": "weather", "class": "Weather", ...})
+##
+## Returns false when the spec is malformed, its class does not exist in this
+## project, or the id is taken. Rows join the panel the next time it opens.
+func register_integration(spec: Dictionary) -> bool:
+	if index == null:
+		return false
+	var provider := GRTIntegrationProvider.from_spec(spec)
+	if provider == null or (settings != null
+			and settings.catalog.get_provider(provider.section) != null):
+		return false
+	if settings == null:
+		settings = GRTSettings.new()
+	index.watch_class(provider.class_name_str)
+	settings.register_integration(provider)
+	provider.retarget_requested.connect(_schedule_retarget.bind(provider))
+	GRTLog.debug("integration registered: %s (%s)" % [provider.section,
+			provider.class_name_str])
+	if _seeded:
+		var tree_scene: Node = get_tree().current_scene
+		index.adopt_existing(provider.class_name_str,
+				tree_scene if tree_scene != null else get_tree().root)
+		retarget()
+	return true
+
+
+## Re-resolves targets (no config restore) once the tree settles: a plugin
+## swapped a resource GRT points at. The plugin's own overrides are replayed
+## too, since some of its properties write through to that resource.
+func _schedule_retarget(provider: GRTIntegrationProvider) -> void:
+	if not _retarget_pending.has(provider):
+		_retarget_pending.append(provider)
+	if _retarget_scheduled:
+		return
+	_retarget_scheduled = true
+	_run_scheduled_retarget.call_deferred()
+
+
+func _run_scheduled_retarget() -> void:
+	_retarget_scheduled = false
+	for provider: GRTIntegrationProvider in _retarget_pending:
+		settings.replay_overrides(provider)
+	_retarget_pending.clear()
+	if tuner != null and is_instance_valid(tuner) and tuner.is_inside_tree():
+		tuner.refresh_from_tree()
+	else:
+		retarget()
+
+
+## Binds each integration to its node: the instance inside the current level
+## if any, else the first one in the tree.
+func _bind_integrations() -> void:
+	for provider: GRTIntegrationProvider in settings.integrations():
+		var pick: Node = null
+		for node: Node in index.instances_of(provider.class_name_str):
+			if not is_instance_valid(node) or not node.is_inside_tree():
+				continue
+			if pick == null or (scene.level_root != null
+					and scene.level_root.is_ancestor_of(node)):
+				pick = node
+		if settings.bind_integration(provider, pick):
+			GRTLog.debug("integration %s bound to %s" % [provider.section, pick])
+
+
 ## Re-resolves Core's view of the host game and re-points every consumer at
 ## it: the settings providers (environment, game viewport, sun), the effects
 ## (environment + the camera that renders, which hosts module compositor
@@ -376,6 +455,7 @@ func scene_section(current: Node = null) -> String:
 func retarget() -> bool:
 	var changed: bool = scene.resolve(get_tree())
 	ensure_settings(scene.environment, scene.viewport, scene.sun)
+	_bind_integrations()
 	ensure_effects(scene.environment, scene.camera)
 	ensure_toggles(scene.environment, scene.lights, scene.level_root)
 	if changed:

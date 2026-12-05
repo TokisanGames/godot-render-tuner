@@ -130,17 +130,48 @@ static func is_instance_of_class(node: Object, class_name_str: String) -> bool:
 	return false
 
 
+## Indexes existing instances of a watched class without walking the tree
+## when its native base is one the index already tracks (Sky3D is a
+## WorldEnvironment); otherwise walks `fallback_root` once. For integrations
+## registered after the startup seed.
+func adopt_existing(class_name_str: String, fallback_root: Node) -> void:
+	var base: StringName = native_base_of(class_name_str)
+	var known: Array = []
+	match int(_KINDS.get(base, -1)):
+		0: known = cameras
+		1: known = environments
+		2: known = lights
+		3: known = subviewports
+		4: known = canvas_layers
+		_:
+			if fallback_root != null:
+				var stack: Array[Node] = [fallback_root]
+				while not stack.is_empty():
+					var node: Node = stack.pop_back()
+					known.append(node)
+					stack.append_array(node.get_children())
+	for node: Node in known:
+		if is_instance_valid(node) and is_instance_of_class(node, class_name_str):
+			_append(_by_class[class_name_str], node)
+
+
+## The global script declaring `class_name_str`, or null (native classes and
+## unknown names).
+static func script_of(class_name_str: String) -> Script:
+	for info: Dictionary in ProjectSettings.get_global_class_list():
+		if String(info["class"]) == class_name_str:
+			return load(info["path"])
+	return null
+
+
 ## The native class instances of `class_name_str` are built on: the class
 ## itself when native, else the script class's native base ("Sky3D" ->
 ## "WorldEnvironment"). Empty when the class is unknown.
 static func native_base_of(class_name_str: String) -> StringName:
 	if ClassDB.class_exists(class_name_str):
 		return StringName(class_name_str)
-	for info: Dictionary in ProjectSettings.get_global_class_list():
-		if String(info["class"]) == class_name_str:
-			var script: Script = load(info["path"])
-			return script.get_instance_base_type() if script != null else &""
-	return &""
+	var script: Script = script_of(class_name_str)
+	return script.get_instance_base_type() if script != null else &""
 
 
 static func _append(list: Array, node: Node) -> void:

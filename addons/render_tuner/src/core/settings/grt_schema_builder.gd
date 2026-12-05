@@ -62,9 +62,16 @@ static func humanize(remainder: String) -> String:
 ## has no such property or its type has no row renderer.
 static func property_entry(target_class: String, key: String, label: String,
 		overrides: Dictionary = {}) -> Dictionary:
-	var info: Dictionary = find_property(target_class, key)
+	return entry_from_info(find_property(target_class, key), label, overrides)
+
+
+## Builds one schema entry from a PropertyInfo dictionary (ClassDB's or a
+## script's property list), or {} when the type has no row renderer.
+static func entry_from_info(info: Dictionary, label: String,
+		overrides: Dictionary = {}) -> Dictionary:
 	if info.is_empty():
 		return {}
+	var key: String = info["name"]
 	var kind: int = int(info["type"])
 	var hint: int = int(info["hint"])
 	var hint_text: String = info["hint_string"]
@@ -100,6 +107,17 @@ static func find_property(target_class: String, key: String) -> Dictionary:
 	if not ClassDB.class_exists(target_class):
 		return {}
 	for info: Dictionary in ClassDB.class_get_property_list(target_class, false):
+		if info["name"] == key:
+			return info
+	return {}
+
+
+## The PropertyInfo for `key` among `script`'s properties (its own and its
+## base scripts'), or {} when the script declares no such property.
+static func find_script_property(script: Script, key: String) -> Dictionary:
+	if script == null:
+		return {}
+	for info: Dictionary in script.get_script_property_list():
 		if info["name"] == key:
 			return info
 	return {}

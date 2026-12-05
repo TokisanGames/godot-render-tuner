@@ -31,6 +31,8 @@ var _overrides: Dictionary = {}
 ## True while restore() applies a saved config: mass-applies must not look
 ## like user edits (each set would otherwise trigger an ini write).
 var _restoring: bool = false
+## Registered third-party integrations (Sky3D, ...), in registration order.
+var _integrations: Array[GRTIntegrationProvider] = []
 
 
 func _init() -> void:
@@ -49,6 +51,64 @@ func _init() -> void:
 ## Registered later by GRTEffects for each discovered module effect.
 func register_provider(provider: GRTSettingsProvider) -> void:
 	catalog.register(provider)
+
+
+## Registers a plugin integration: its rows join the display sections it
+## routes them into, and its superseded built-in rows hide while it is bound.
+func register_integration(provider: GRTIntegrationProvider) -> void:
+	if catalog.get_provider(provider.section) != null:
+		return
+	catalog.register(provider)
+	_integrations.append(provider)
+
+
+func integrations() -> Array[GRTIntegrationProvider]:
+	return _integrations
+
+
+## Points an integration at `node` (null unbinds). On a change the provider
+## captures the new node's state as its baseline and gets its overrides
+## replayed, like a built-in target swap. Returns true when it changed.
+func bind_integration(provider: GRTIntegrationProvider, node: Node) -> bool:
+	if not provider.bind(node):
+		return false
+	if provider.has_target():
+		provider.capture_baseline()
+		_replay_overrides(provider)
+	return true
+
+
+## Re-writes an integration's overrides onto its node (after the plugin
+## swapped a resource its properties write through to).
+func replay_overrides(provider: GRTSettingsProvider) -> void:
+	_replay_overrides(provider)
+
+
+## True when a bound integration drives `key` of built-in source `source`.
+func is_superseded(source: String, key: String) -> bool:
+	for provider: GRTIntegrationProvider in _integrations:
+		if provider.supersedes_key(source, key):
+			return true
+	return false
+
+
+## True when the panel must not show `row`: hidden by its interface,
+## superseded by a bound integration, or an integration row with no node.
+func row_hidden(row: Dictionary) -> bool:
+	if bool(row.get("hidden", false)):
+		return true
+	var source: String = row.get("source", "")
+	if is_superseded(source, row.get("key", "")):
+		return true
+	var provider := catalog.get_provider(source) as GRTIntegrationProvider
+	return provider != null and not provider.has_target()
+
+
+## Keys never written to the config: selector-owned (hidden), live-only
+## (persist: false), or driven by a bound integration.
+func _skips_persistence(source: String, entry: Dictionary) -> bool:
+	return bool(entry.get("hidden", false)) or not bool(entry.get("persist", true)) \
+			or is_superseded(source, entry["key"])
 
 
 # --- Keyed API --------------------------------------------------------------
@@ -282,7 +342,7 @@ func serialize() -> Dictionary:
 			continue
 		var values: Dictionary = {}
 		for entry: Dictionary in provider.schema:
-			if bool(entry.get("hidden", false)):
+			if _skips_persistence(provider.section, entry):
 				continue
 			var key: String = entry["key"]
 			var value: Variant = get_value(provider.section, key)
@@ -308,7 +368,7 @@ func restore(data: Dictionary) -> void:
 		var values: Dictionary = data[section]
 		for key: String in values:
 			var entry: Dictionary = provider.schema_entry(key)
-			if entry.is_empty() or bool(entry.get("hidden", false)):
+			if entry.is_empty() or _skips_persistence(section, entry):
 				continue
 			if values[key] != null:
 				set_value(section, key, values[key])

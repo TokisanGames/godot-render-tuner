@@ -496,7 +496,7 @@ func _rebuild_scope_rows(section_id: String) -> void:
 func _visible_rows(meta: Dictionary, scope: String) -> Array:
 	var out: Array = []
 	for row: Dictionary in _settings.get_rows(meta["id"]):
-		if bool(row.get("hidden", false)):
+		if _settings.row_hidden(row):
 			continue
 		if row.get("scope", "") != scope:
 			continue
@@ -548,7 +548,7 @@ func _render_gate(parent: Container, gated: VBoxContainer, gate: Dictionary) -> 
 ## Renders one schema row of any type through the facade. Returns false when
 ## the row is not renderable (hidden, unknown type).
 func _add_row_entry(parent: Container, row: Dictionary) -> bool:
-	if bool(row.get("hidden", false)):
+	if _settings.row_hidden(row):
 		return false
 	match row["type"]:
 		"float":
@@ -747,7 +747,7 @@ func _rebuild_family_rows(state: Dictionary) -> void:
 	var selected: String = _effects.get_effect(family)
 	var rows: Array = []
 	for row: Dictionary in _settings.get_rows(state["meta"]["id"]):
-		if bool(row.get("hidden", false)):
+		if _settings.row_hidden(row):
 			continue
 		if row.get("effect", "") != selected:
 			continue
