@@ -50,6 +50,8 @@ func _key_entries() -> Array:
 	]:
 		var entry: Dictionary = spec["entry"].duplicate()
 		entry["key"] = spec["key"]
+		# No getter: the seeded project value may not be what the game set.
+		entry["unreadable"] = true
 		var filters: Array = ["ssao_"] if spec["key"].begins_with("ssao_") else ["ssil_"]
 		entry["label"] = GRTSchemaBuilder.derive_label(spec["key"], filters, _LABEL_OVERRIDES)
 		out.append(entry)

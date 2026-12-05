@@ -165,6 +165,34 @@ func reset(section: String, key: String) -> void:
 		settings_changed.emit()
 
 
+## Drops the operator's change: removes the override and writes the starting
+## value back (the state captured at bind; for settings the engine cannot
+## read back, the project default they were seeded from).
+func clear(section: String, key: String) -> void:
+	var provider: GRTSettingsProvider = catalog.get_provider(section)
+	if provider == null or not provider.has_key(key):
+		return
+	var value: Variant = provider.get_baseline(key)
+	if value == null:
+		value = provider.get_default(key)
+	_overrides.get(section, {}).erase(key)
+	if value != null:
+		provider.set_live(key, value)
+	if not _restoring:
+		settings_changed.emit()
+
+
+## True when the key's current value is not known: the engine has no getter
+## for it and nothing has set it this session (the game may have changed it
+## at runtime, so the seeded project value is only a guess).
+func is_unknown(section: String, key: String) -> bool:
+	var provider: GRTSettingsProvider = catalog.get_provider(section)
+	if provider == null:
+		return false
+	return bool(provider.schema_entry(key).get("unreadable", false)) \
+			and not has_override(section, key)
+
+
 ## Resets every visible key of a section (the panel's group reset).
 func reset_section(section: String) -> void:
 	var provider: GRTSettingsProvider = catalog.get_provider(section)
