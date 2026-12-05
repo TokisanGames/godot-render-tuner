@@ -102,9 +102,15 @@ func _reassert_order_deferred() -> void:
 ## (the host spawning or switching its view — the effects must follow it),
 ## or a direct child of the root (scene roots, loading screens, UI layers) can
 ## change what the saved config applies to or which camera renders.
+##
+## While a session is open the filter is wider — lights (sun swaps), canvas
+## layers (a host layer above the tuner UI) and SubViewports (the game view
+## moving) — because the session re-resolves on events instead of scanning
+## the tree periodically. Outside a session those would only cost restores.
 func _on_node_added(node: Node) -> void:
 	if node is WorldEnvironment or node is Camera3D \
-			or node.get_parent() == get_tree().root:
+			or node.get_parent() == get_tree().root \
+			or (tuner != null and _session_relevant(node)):
 		_schedule_apply()
 
 
@@ -112,8 +118,16 @@ func _on_node_added(node: Node) -> void:
 ## orphans the providers' cached environment: re-resolve as soon as the tree
 ## settles, so the saved settings land on whatever environment is live now.
 func _on_node_removed(node: Node) -> void:
-	if node is WorldEnvironment or node is Camera3D:
+	if node is WorldEnvironment or node is Camera3D \
+			or (tuner != null and _session_relevant(node)):
 		_schedule_apply()
+
+
+func _session_relevant(node: Node) -> bool:
+	if node is DirectionalLight3D or node is SubViewport:
+		return true
+	# The session's own UI layer is not a host change.
+	return node is CanvasLayer and node != tuner._ui_layer
 
 
 func _schedule_apply() -> void:
@@ -126,9 +140,13 @@ func _schedule_apply() -> void:
 func _run_scheduled_apply() -> void:
 	_apply_scheduled = false
 	var scene: Node = get_tree().current_scene
-	# While a session is open, only re-wire the providers: saved state
+	# While a session is open, only re-wire the session's view: saved state
 	# must not be re-applied over the operator's live changes.
-	_apply_for_scene(scene, tuner == null)
+	if tuner != null:
+		if is_instance_valid(tuner) and tuner.is_inside_tree():
+			tuner.refresh_from_tree()
+		return
+	_apply_for_scene(scene, true)
 	# A boot can schedule this before Main::start assigns current_scene; the
 	# null-scene pass still applies the [global] config via a root scan, and
 	# this extra pass picks the scene section up as soon as the scene is known.
@@ -307,7 +325,8 @@ func _apply_for_scene(scene: Node = null, allow_restore: bool = true) -> void:
 			GRTScene.camera_world(camera))
 	# Viewport settings (scaling, AA, debug draw…) belong on the viewport that
 	# renders the game's 3D, which is not necessarily the root window.
-	var viewport: Viewport = camera.get_viewport() if camera != null 			else GRTScene.find_game_viewport(get_tree().root)
+	var viewport: Viewport = camera.get_viewport() if camera != null \
+			else GRTScene.find_game_viewport(get_tree().root)
 	var level_root: Node = scene if scene != null else scan_root
 	var facade: GRTSettings = ensure_settings(env, viewport, sun)
 	var manager: GRTEffects = ensure_effects(env, camera)

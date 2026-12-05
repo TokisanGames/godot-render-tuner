@@ -104,8 +104,8 @@ func copy_render_setup_from(from: Camera3D) -> void:
 
 ## Mirrors the host camera's environment override and camera attributes, which
 ## the host may swap at any time (day/night, interiors). Returns true when
-## anything changed.
-func sync_from_host(host: Camera3D, level_root: Node) -> bool:
+## anything changed. Property reads only: safe to call every frame.
+func sync_from_host(host: Camera3D) -> bool:
 	var changed: bool = false
 	var host_valid: bool = host != null and is_instance_valid(host)
 	var host_env: Environment = host.environment if host_valid else null
@@ -114,7 +114,7 @@ func sync_from_host(host: Camera3D, level_root: Node) -> bool:
 		environment = host_env
 		changed = true
 	var host_attrs: CameraAttributes = host.attributes if host_valid else null
-	if sync_inherited_attributes(level_root, host_attrs):
+	if sync_inherited_attributes(host_attrs):
 		changed = true
 	return changed
 
@@ -127,8 +127,9 @@ func sync_from_host(host: Camera3D, level_root: Node) -> bool:
 ## camera's own (`override`) if it has them, else the world's — with both DOF
 ## directions forced off, keeping exposure/auto-exposure. Re-synced when the
 ## host swaps them. Returns true when anything changed.
-func sync_inherited_attributes(level_root: Node, override: CameraAttributes = null) -> bool:
-	var source: CameraAttributes = override if override != null 			else _find_world_attributes(level_root)
+func sync_inherited_attributes(override: CameraAttributes = null) -> bool:
+	var source: CameraAttributes = override if override != null \
+			else _world_attributes()
 	if source == _attrs_source and (source == null) == (attributes == null):
 		return false
 	_attrs_source = source
@@ -142,22 +143,14 @@ func sync_inherited_attributes(level_root: Node, override: CameraAttributes = nu
 	return true
 
 
-## The attributes a camera without its own would inherit: the first
-## WorldEnvironment's, scanning the level root first, then the whole viewport.
-func _find_world_attributes(level_root: Node) -> CameraAttributes:
-	if level_root != null and is_instance_valid(level_root):
-		for node: Node in level_root.find_children("*", "WorldEnvironment", true, false):
-			var attrs: CameraAttributes = (node as WorldEnvironment).camera_attributes
-			if attrs != null:
-				return attrs
-	var viewport: Viewport = get_viewport()
-	if viewport == null:
+## The attributes a camera without its own would inherit: its World3D's (a
+## WorldEnvironment assigns them there). A property read, no tree scan, so it
+## is cheap enough to check every frame.
+func _world_attributes() -> CameraAttributes:
+	if not is_inside_tree():
 		return null
-	for node: Node in viewport.find_children("*", "WorldEnvironment", true, false):
-		var attrs: CameraAttributes = (node as WorldEnvironment).camera_attributes
-		if attrs != null:
-			return attrs
-	return null
+	var world: World3D = get_world_3d()
+	return world.camera_attributes if world != null else null
 
 
 ## Re-sync the internal yaw/pitch with the node's current rotation (call after

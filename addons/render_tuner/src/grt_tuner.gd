@@ -24,8 +24,6 @@ enum Scope { GLOBAL, THIS_SCENE }
 ## Never put the tuner UI below this canvas layer. It is raised above the
 ## highest existing game CanvasLayer so the panel always gets input first.
 const UI_LAYER_MIN := 64
-## Re-scan CanvasLayers this often for one added above the tuner after startup.
-const UI_LAYER_RECHECK := 2.0
 
 ## The GRT autoload that owns this session. Set before the node enters the
 ## tree; provides the shared providers and the ini store.
@@ -66,7 +64,6 @@ var _prev_camera: Camera3D
 var _default_theme: Theme
 var _ui_layer: CanvasLayer
 var _input_shim: GRTInputShim
-var _ui_layer_recheck: float = UI_LAYER_RECHECK
 ## True while this session is being closed by the autoload: only then does
 ## `_exit_tree` restore the host state (a quit tears the whole tree down and
 ## the parents are busy mid-removal — nothing to restore, writes to flush).
@@ -125,7 +122,7 @@ func _ready() -> void:
 ## can undo both while the session is open: a game may spawn its own camera
 ## and unpause the tree once loading finishes. Without this, the game's camera
 ## renders and the panel/effects drive a camera that is not on screen.
-func _process(delta: float) -> void:
+func _process(_delta: float) -> void:
 	if not get_tree().paused:
 		get_tree().paused = true
 	# A host UI may make the mouse visible on motion; keep it captured while
@@ -137,16 +134,30 @@ func _process(delta: float) -> void:
 		# renders through a different viewport than the tuner lives in.
 		if camera.get_viewport().get_camera_3d() != camera:
 			camera.make_current()
-	# Re-point providers when the host swaps its scene contents or something
-	# else has taken the effects' camera.
-	if (scene.sun != null and not is_instance_valid(scene.sun)) \
-			or (effects != null and effects._camera != camera):
+	# Per-frame checks are property reads only — never tree scans: a scan of
+	# a large game tree (find_children walks every node and its script chain)
+	# costs hundreds of ms and hitches the frame. Structural changes (cameras,
+	# lights, environments, canvas layers, viewports entering or leaving)
+	# arrive as tree events through the autoload instead (refresh_from_tree).
+	var stale: bool = (scene.sun != null and not is_instance_valid(scene.sun)) \
+			or (effects != null and effects._camera != camera)
+	if camera != null and is_instance_valid(camera):
+		# The host swapping its camera environment/attributes (day/night,
+		# interiors) or its world's environment.
+		camera.sync_from_host(_prev_camera)
+		var live_env: Environment = GRTScene.camera_environment(camera)
+		if live_env != null and live_env != scene.environment:
+			stale = true
+	if stale:
 		_refresh_scene_refs()
-	_ui_layer_recheck -= delta
-	if _ui_layer_recheck <= 0.0:
-		_ui_layer_recheck = UI_LAYER_RECHECK
-		_refresh_scene_refs()
-		_refresh_ui_layer()
+
+
+## Tree-event hook (driven by the autoload's node_added/node_removed filter):
+## re-resolves the host view and the UI layer's priority once per burst of
+## structural changes.
+func refresh_from_tree() -> void:
+	_refresh_scene_refs()
+	_refresh_ui_layer()
 
 
 func _exit_tree() -> void:
@@ -212,7 +223,7 @@ func _refresh_scene_refs() -> bool:
 		scene.level_root = get_tree().current_scene
 	var attrs_changed: bool = false
 	if camera != null and is_instance_valid(camera):
-		attrs_changed = camera.sync_from_host(_prev_camera, scene.level_root)
+		attrs_changed = camera.sync_from_host(_prev_camera)
 	# The effects' camera must be ours while the session owns the view.
 	var camera_mine: bool = effects == null or effects._camera == camera
 	var changed: bool = scene.resolve(scene.level_root, get_tree().root, camera)
@@ -292,7 +303,7 @@ func _build_ui() -> void:
 
 
 ## Keeps the tuner UI layer's VALUE above every game CanvasLayer in the root
-## viewport (re-scanned on the periodic tick; the autoload owns the layer's
+## viewport (re-scanned when a CanvasLayer enters the tree; the autoload owns the layer's
 ## root-child position).
 func _refresh_ui_layer() -> void:
 	if _ui_layer == null or not is_instance_valid(_ui_layer):
@@ -323,7 +334,7 @@ func _wire_camera() -> void:
 	# applied twice.
 	camera.set_process_unhandled_input(true)
 	camera.sync_orientation()
-	camera.sync_from_host(_prev_camera, scene.level_root)
+	camera.sync_from_host(_prev_camera)
 	camera.save_home_pose()
 
 
