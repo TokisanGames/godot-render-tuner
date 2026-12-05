@@ -134,7 +134,7 @@ func _process(_delta: float) -> void:
 	# lights, environments, canvas layers, viewports entering or leaving)
 	# arrive as tree events through the autoload instead (refresh_from_tree).
 	var stale: bool = (scene.sun != null and not is_instance_valid(scene.sun)) \
-			or (effects != null and effects._camera != camera)
+			or (effects != null and effects.get_camera() != camera)
 	if camera != null and is_instance_valid(camera):
 		# The host swapping its camera environment/attributes (day/night,
 		# interiors) or its world's environment.

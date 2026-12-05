@@ -14,10 +14,11 @@ extends Node
 ## The selection per family is persisted under the "effects" section as
 ## {ao: "cortao"}.
 ##
-## Module effects render through the camera's Compositor; they follow the
-## camera that is actually rendering the view — scene changes, session open
-## and close, and late host cameras all re-point them (a freed camera counts
-## as changed even though freed Objects compare equal to null).
+## Module effects render through the rendering camera's Compositor. Where they
+## live is GRTCompositorHost's job: this model only attaches the selected
+## member's effect and detaches switched-away ones; Core re-points the host's
+## camera (scene changes, session open and close, late host cameras) and the
+## attached effects move with it.
 
 ## Emitted after the operator (or a restore) changes a family's selection.
 signal selection_changed(family: String)
@@ -74,7 +75,8 @@ var _user_modified: bool = false
 ## user edit (it would make a later save rewrite the saved selection).
 var _restoring: bool = false
 var _env: Environment
-var _camera: Camera3D
+## Where active module effects live: the rendering camera's Compositor.
+var _compositor := GRTCompositorHost.new()
 
 
 func _ready() -> void:
@@ -134,10 +136,10 @@ func _load_module(dir: String) -> CompositorEffect:
 ## the camera the active effect is attached to.
 func configure(env: Environment, camera: Camera3D) -> void:
 	var env_changed: bool = env != (_env if is_instance_valid(_env) else null)
-	# A freed camera (freed with a previous scene) also counts as changed.
-	var cam_changed: bool = camera != (_camera if is_instance_valid(_camera) else null)
+	# Moves the attached module effects to the camera that renders now. A
+	# freed camera (freed with a previous scene) also counts as changed.
+	var cam_changed: bool = _compositor.set_camera(camera)
 	_env = env
-	_camera = camera
 	GRTLog.debug("effects configure: env=%s camera=%s changed=%s" % [env, camera,
 			env_changed or cam_changed])
 	# Read the scene's existing AO state before any saved config is restored.
@@ -155,8 +157,11 @@ func configure(env: Environment, camera: Camera3D) -> void:
 		# the replacement as-is — adoption re-reads it below.
 		for family: String in FAMILIES:
 			_apply_enable_flags(family)
-	if cam_changed:
-		_activate_current("ao")
+
+
+## The camera hosting the module effects (the rendering camera), or null.
+func get_camera() -> Camera3D:
+	return _compositor.get_camera()
 
 
 ## Mirrors the host environment's feature flags into the selections: SSAO on
@@ -270,42 +275,21 @@ func _activate_current(family: String) -> void:
 	var module: CompositorEffect = member.get("module")
 	if module == null or not is_instance_valid(module):
 		return  # Built-ins activate through the family's enable flags alone.
-	var compositor: Compositor = _ensure_compositor()
-	if compositor != null:
-		# Engine array properties return copies; mutate then assign back.
-		var effects: Array[CompositorEffect] = compositor.compositor_effects
-		if not effects.has(module):
-			effects.append(module)
-			compositor.compositor_effects = effects
+	_compositor.attach(module)
 	# Bring the module's saved tuning with it (interface overrides replay).
 	if settings != null:
 		settings.apply_overrides(id)
 	if module.has_method("set_active"):
 		module.set_active(true)
-	GRTLog.debug("effects activate: %s camera=%s" % [id, _camera])
+	GRTLog.debug("effects activate: %s camera=%s" % [id, get_camera()])
 
 
 ## Detaches a module effect from the camera's Compositor and deactivates it,
 ## so a switched-away family member leaves nothing behind in the array.
 func _detach_module(module: CompositorEffect) -> void:
-	if _camera != null and is_instance_valid(_camera) and _camera.compositor != null:
-		var compositor: Compositor = _camera.compositor
-		var effects: Array[CompositorEffect] = compositor.compositor_effects
-		var index: int = effects.find(module)
-		if index >= 0:
-			effects.remove_at(index)
-			compositor.compositor_effects = effects
+	_compositor.detach(module)
 	if module.has_method("set_active"):
 		module.set_active(false)
-
-
-func _ensure_compositor() -> Compositor:
-	if _camera == null:
-		return null
-	if _camera.compositor == null:
-		var compositor := Compositor.new()
-		_camera.compositor = compositor
-	return _camera.compositor
 
 
 # --- Persistence ------------------------------------------------------------
