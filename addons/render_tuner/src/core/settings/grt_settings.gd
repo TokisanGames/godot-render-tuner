@@ -44,6 +44,9 @@ func _init() -> void:
 	catalog.register(GRTPropertyEnum.for_environment())
 	catalog.register(GRTPropertyEnum.for_viewport())
 	catalog.register(GRTPropertyEnum.for_light())
+	catalog.register(GRTGroupProvider.for_camera_attributes())
+	catalog.register(GRTGroupProvider.for_voxel_gi())
+	catalog.register(GRTGroupProvider.for_reflection_probes())
 	catalog.register(GRTRenderingServerSettings.new())
 	catalog.register(GRTEngineSettings.new())
 	catalog.register(GRTProjectSettings.new())
@@ -94,14 +97,15 @@ func is_superseded(source: String, key: String) -> bool:
 
 
 ## True when the panel must not show `row`: hidden by its interface,
-## superseded by a bound integration, or an integration row with no node.
+## superseded by a bound integration, or its interface has nothing to read
+## and write (no VoxelGI in the scene, an integration with no node).
 func row_hidden(row: Dictionary) -> bool:
 	if bool(row.get("hidden", false)):
 		return true
 	var source: String = row.get("source", "")
 	if is_superseded(source, row.get("key", "")):
 		return true
-	var provider := catalog.get_provider(source) as GRTIntegrationProvider
+	var provider: GRTSettingsProvider = catalog.get_provider(source)
 	return provider != null and not provider.has_target()
 
 
@@ -374,6 +378,24 @@ func _replay_overrides(provider: GRTSettingsProvider) -> void:
 				pruned.append(key)
 	for key: String in pruned:
 		overrides.erase(key)
+
+
+## Points the multi-target providers (camera attributes, VoxelGI data,
+## reflection probes) at their current objects: source id -> Array of
+## objects. A provider whose list changed captures baselines for objects it
+## has not seen and gets its overrides replayed onto all of them. Returns true
+## when any list changed.
+func rebind_groups(groups: Dictionary) -> bool:
+	var changed: bool = false
+	for source: String in groups:
+		var provider := catalog.get_provider(source) as GRTGroupProvider
+		if provider == null or not provider.bind_all(groups[source]):
+			continue
+		changed = true
+		if provider.has_target():
+			provider.capture_baseline()
+			_replay_overrides(provider)
+	return changed
 
 
 # --- Persistence ------------------------------------------------------------

@@ -20,6 +20,9 @@ static func spec() -> Dictionary:
 		"no_persist": ["current_time"],
 		"supersedes": {
 			"light": ["light_energy", "shadow_opacity"],
+			"camera": ["exposure_multiplier", "auto_exposure_enabled",
+				"auto_exposure_scale", "auto_exposure_speed",
+				"auto_exposure_min_sensitivity", "auto_exposure_max_sensitivity"],
 			"environment": ["tonemap_exposure", "ambient_light_energy",
 				"ambient_light_sky_contribution"],
 		},
@@ -66,11 +69,15 @@ static func spec() -> Dictionary:
 			},
 			{
 				"section": {"id": "tonemap"},
-				"keys": ["tonemap_exposure", "camera_exposure", "auto_exposure",
+				"keys": ["tonemap_exposure"],
+				"labels": {"tonemap_exposure": "Exposure (Sky3D)"},
+			},
+			{
+				"section": {"id": "exposure"},
+				"keys": ["camera_exposure", "auto_exposure",
 					"auto_exposure_scale", "auto_exposure_min", "auto_exposure_max",
 					"auto_exposure_speed"],
-				"labels": {"tonemap_exposure": "Exposure (Sky3D)",
-					"camera_exposure": "Camera Exposure (Sky3D)",
+				"labels": {"camera_exposure": "Camera Exposure (Sky3D)",
 					"auto_exposure": "Auto Exposure (Sky3D)",
 					"auto_exposure_scale": "Auto Exposure Scale",
 					"auto_exposure_min": "Auto Exposure Min",

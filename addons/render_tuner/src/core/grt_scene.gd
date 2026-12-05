@@ -35,6 +35,15 @@ var camera: Camera3D
 var environment: Environment
 var sun: DirectionalLight3D
 var lights: Array[DirectionalLight3D] = []
+## The camera attributes the game renders with: the game camera's own, else
+## its world's (created on the world when neither exists, which renders the
+## same as none). `view_attributes` is the rendering camera's, when it differs
+## (the session's fly camera renders with a copy).
+var camera_attributes: CameraAttributes
+var view_attributes: CameraAttributes
+## VoxelGIs and reflection probes in the game's world.
+var voxel_gis: Array[VoxelGI] = []
+var reflection_probes: Array[ReflectionProbe] = []
 
 
 func _init(node_index: GRTNodeIndex = null) -> void:
@@ -72,13 +81,25 @@ func resolve(tree: SceneTree) -> bool:
 	var new_environment: Environment = resolve_environment(new_camera, new_level, world)
 	var new_lights: Array[DirectionalLight3D] = find_lights(world)
 	var new_sun: DirectionalLight3D = resolve_sun(new_lights, new_level)
+	var new_attributes: CameraAttributes = resolve_attributes(new_host, world)
+	var new_view_attributes: CameraAttributes = null
+	if new_camera != null and new_camera != new_host and new_camera.attributes != null 			and new_camera.attributes != new_attributes:
+		new_view_attributes = new_camera.attributes
+	var new_voxel_gis: Array[VoxelGI] = []
+	for node: VoxelGI in index.voxel_gis:
+		if node.is_inside_tree() and (world == null or node.get_world_3d() == world):
+			new_voxel_gis.append(node)
+	var new_probes: Array[ReflectionProbe] = []
+	for node: ReflectionProbe in index.reflection_probes:
+		if node.is_inside_tree() and (world == null or node.get_world_3d() == world):
+			new_probes.append(node)
 	var changed: bool = new_level != _valid(level_root) \
 			or new_viewport != _valid(viewport) \
 			or new_host != _valid(host_camera) \
 			or new_camera != _valid(camera) \
 			or new_environment != environment \
 			or new_sun != _valid(sun) \
-			or new_lights != lights
+			or new_lights != lights 			or new_attributes != camera_attributes 			or new_view_attributes != view_attributes 			or new_voxel_gis != voxel_gis 			or new_probes != reflection_probes
 	level_root = new_level
 	viewport = new_viewport
 	host_camera = new_host
@@ -86,7 +107,25 @@ func resolve(tree: SceneTree) -> bool:
 	environment = new_environment
 	sun = new_sun
 	lights = new_lights
+	camera_attributes = new_attributes
+	view_attributes = new_view_attributes
+	voxel_gis = new_voxel_gis
+	reflection_probes = new_probes
 	return changed
+
+
+## The camera attributes the game camera renders with: its own, else its
+## world's. When neither exists the world gets a default
+## CameraAttributesPractical (it renders exactly like none) so exposure can be
+## tuned at all.
+static func resolve_attributes(game_camera: Camera3D, world: World3D) -> CameraAttributes:
+	if game_camera != null and is_instance_valid(game_camera) 			and game_camera.attributes != null:
+		return game_camera.attributes
+	if world == null:
+		return null
+	if world.camera_attributes == null:
+		world.camera_attributes = CameraAttributesPractical.new()
+	return world.camera_attributes
 
 
 ## The viewport the game's 3D view renders through. Games do not always render

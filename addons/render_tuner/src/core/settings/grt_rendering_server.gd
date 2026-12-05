@@ -4,7 +4,9 @@ extends GRTSettingsProvider
 ## RenderingServer calls that have no object property: SSAO / SSIL quality,
 ## shadow atlas and soft-shadow filter quality, SDFGI ray and update budgets,
 ## volumetric fog resolution, glow upscaling, the roughness limiter, decal and
-## projector filtering, subsurface scattering. All apply live: no restart.
+## projector filtering, subsurface scattering, VoxelGI quality, half-
+## resolution GI, SSR half size, depth of field bokeh. All apply live: no
+## restart.
 ##
 ## UNREADABLE VALUES: the RenderingServer has setters but no getters for
 ## these. Each key starts from the project setting the engine itself reads at
@@ -89,6 +91,19 @@ const ENTRIES: Array[Dictionary] = [
 		"group": "sss_scale", "section": "detail", "label": "Subsurface Scale"},
 	{"key": "subsurface_scattering_depth_scale", "path": "rendering/environment/subsurface_scattering/subsurface_scattering_depth_scale",
 		"group": "sss_scale", "section": "detail", "label": "Subsurface Depth Scale"},
+	{"key": "voxel_gi_quality", "path": "rendering/global_illumination/voxel_gi/quality",
+		"group": "voxel_gi_quality", "section": "voxelgi", "label": "Quality"},
+	{"key": "gi_half_resolution", "path": "rendering/global_illumination/gi/use_half_resolution",
+		"group": "gi_half_resolution", "section": "voxelgi",
+		"label": "Half Resolution (VoxelGI, SDFGI)"},
+	{"key": "ssr_half_size", "path": "rendering/environment/screen_space_reflection/half_size",
+		"group": "ssr_half_size", "section": "ssr", "label": "Half Size"},
+	{"key": "dof_bokeh_shape", "path": "rendering/camera/depth_of_field/depth_of_field_bokeh_shape",
+		"group": "dof_shape", "section": "dof", "label": "Bokeh Shape"},
+	{"key": "dof_bokeh_quality", "path": "rendering/camera/depth_of_field/depth_of_field_bokeh_quality",
+		"group": "dof_quality", "section": "dof", "label": "Bokeh Quality"},
+	{"key": "dof_use_jitter", "path": "rendering/camera/depth_of_field/depth_of_field_use_jitter",
+		"group": "dof_quality", "section": "dof", "label": "Jitter"},
 ]
 
 ## Sections whose RS rows sit outside the gated block another interface's
@@ -226,3 +241,17 @@ func _send(group: String) -> void:
 			RenderingServer.sub_surface_scattering_set_scale(
 				float(v["subsurface_scattering_scale"]),
 				float(v["subsurface_scattering_depth_scale"]))
+		"voxel_gi_quality":
+			RenderingServer.voxel_gi_set_quality(
+				int(v["voxel_gi_quality"]) as RenderingServer.VoxelGIQuality)
+		"gi_half_resolution":
+			RenderingServer.gi_set_use_half_resolution(bool(v["gi_half_resolution"]))
+		"ssr_half_size":
+			RenderingServer.environment_set_ssr_half_size(bool(v["ssr_half_size"]))
+		"dof_shape":
+			RenderingServer.camera_attributes_set_dof_blur_bokeh_shape(
+				int(v["dof_bokeh_shape"]) as RenderingServer.DOFBokehShape)
+		"dof_quality":
+			RenderingServer.camera_attributes_set_dof_blur_quality(
+				int(v["dof_bokeh_quality"]) as RenderingServer.DOFBlurQuality,
+				bool(v["dof_use_jitter"]))

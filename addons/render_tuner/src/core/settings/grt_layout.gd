@@ -51,6 +51,8 @@ const HIDDEN: Array = [
 	"light/shadow_reverse_cull_face",
 	"light/shadow_transmittance_bias",
 	"environment/glow_map_strength",
+	# Only used with physical light units.
+	"camera/exposure_sensitivity",
 ]
 
 ## Label overrides: "source/key" -> label.

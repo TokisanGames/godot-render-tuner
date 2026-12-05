@@ -11,7 +11,7 @@ extends RefCounted
 ## handful of `is` checks.
 ##
 ## Indexed: cameras, WorldEnvironments, directional lights, SubViewports,
-## CanvasLayers, and nodes of any class an integration asked to be bound to
+## CanvasLayers, VoxelGIs, reflection probes, and nodes of any class an integration asked to be bound to
 ## (by native class or global script class name, e.g. "Sky3D").
 
 var cameras: Array[Camera3D] = []
@@ -19,6 +19,8 @@ var environments: Array[WorldEnvironment] = []
 var lights: Array[DirectionalLight3D] = []
 var subviewports: Array[SubViewport] = []
 var canvas_layers: Array[CanvasLayer] = []
+var voxel_gis: Array[VoxelGI] = []
+var reflection_probes: Array[ReflectionProbe] = []
 ## Native class -> which list it goes in. Lookup is one get_class() call plus
 ## one hash probe per added node: node_added fires for every node a level
 ## loads, so a chain of `is` checks per node is measurably slower. Native
@@ -29,6 +31,8 @@ const _KINDS: Dictionary = {
 	&"DirectionalLight3D": 2,
 	&"SubViewport": 3,
 	&"CanvasLayer": 4, &"ParallaxBackground": 4,
+	&"VoxelGI": 5,
+	&"ReflectionProbe": 6,
 }
 
 ## Native class name -> true for every class add()/remove() care about: the
@@ -81,6 +85,8 @@ func add(node: Node) -> bool:
 		2: _append(lights, node)
 		3: _append(subviewports, node)
 		4: _append(canvas_layers, node)
+		5: _append(voxel_gis, node)
+		6: _append(reflection_probes, node)
 	var relevant: bool = kind >= 0
 	if _watch_bases.has(native):
 		for class_name_str: String in _watch_bases[native]:
@@ -102,6 +108,8 @@ func remove(node: Node) -> bool:
 		2: lights.erase(node)
 		3: subviewports.erase(node)
 		4: canvas_layers.erase(node)
+		5: voxel_gis.erase(node)
+		6: reflection_probes.erase(node)
 	var relevant: bool = kind >= 0
 	if _watch_bases.has(native):
 		for class_name_str: String in _watch_bases[native]:
@@ -143,6 +151,8 @@ func adopt_existing(class_name_str: String, fallback_root: Node) -> void:
 		2: known = lights
 		3: known = subviewports
 		4: known = canvas_layers
+		5: known = voxel_gis
+		6: known = reflection_probes
 		_:
 			if fallback_root != null:
 				var stack: Array[Node] = [fallback_root]

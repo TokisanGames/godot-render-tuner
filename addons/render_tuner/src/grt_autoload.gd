@@ -446,6 +446,19 @@ func _bind_integrations() -> void:
 			GRTLog.debug("integration %s bound to %s" % [provider.section, pick])
 
 
+## The multi-object providers' current objects: source id -> Array.
+func _group_targets() -> Dictionary:
+	var datas: Array = []
+	for node: VoxelGI in scene.voxel_gis:
+		if node.data != null:
+			datas.append(node.data)
+	return {
+		"camera": [scene.camera_attributes, scene.view_attributes],
+		"voxel_gi": datas,
+		"reflection_probe": scene.reflection_probes,
+	}
+
+
 ## Re-resolves Core's view of the host game and re-points every consumer at
 ## it: the settings providers (environment, game viewport, sun), the effects
 ## (environment + the camera that renders, which hosts module compositor
@@ -455,6 +468,7 @@ func _bind_integrations() -> void:
 func retarget() -> bool:
 	var changed: bool = scene.resolve(get_tree())
 	ensure_settings(scene.environment, scene.viewport, scene.sun)
+	settings.rebind_groups(_group_targets())
 	_bind_integrations()
 	ensure_effects(scene.environment, scene.camera)
 	ensure_toggles(scene.environment, scene.lights, scene.level_root)
