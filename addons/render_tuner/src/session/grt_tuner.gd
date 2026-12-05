@@ -455,5 +455,5 @@ func _save() -> void:
 		return
 	var section: String = GRTConfigStore.GLOBAL_SECTION
 	if scope == Scope.THIS_SCENE:
-		section = GRTConfigStore.scene_section_for(get_tree().current_scene)
+		section = autoload.scene_section()
 	autoload.save_state(section)

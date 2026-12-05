@@ -49,6 +49,12 @@ var tuner: GRTTuner
 ## The root window, cached for the per-node event filter.
 var _root: Window
 var _apply_scheduled: bool = false
+## The config section apply_scene() named for its level ("" = derive it from
+## the level's scene file path).
+var _scene_id: String = ""
+## Process frame of the last apply_scene(): tree events from the same load
+## still re-resolve targets but must not restore the config a second time.
+var _applied_frame: int = -1
 var _reapply_scheduled: bool = false
 
 
@@ -167,6 +173,10 @@ func _run_scheduled_apply() -> void:
 	if tuner != null:
 		if is_instance_valid(tuner) and tuner.is_inside_tree():
 			tuner.refresh_from_tree()
+		return
+	# The loader already applied this load through apply_scene().
+	if _applied_frame == Engine.get_process_frames():
+		retarget()
 		return
 	_apply_for_scene(current, true)
 	# A boot can schedule this before Main::start assigns current_scene; the
@@ -321,6 +331,42 @@ func save_state(scope: String) -> void:
 	store.save_settings(scope, data)
 
 
+## Public API for games with their own level loader (levels added under a
+## persistent main scene, so current_scene never changes). Call it once the
+## level is in the tree:
+##
+##     var grt: Node = get_node_or_null("/root/GRT")
+##     if grt:
+##         grt.apply_scene(level_root)
+##
+## Points GRT at `level_root` (its environment, camera and lights win over
+## other loaded content) and applies the saved config: [global], then the
+## level's section. `scene_id` names that section; empty uses the level's
+## scene file path. While a tuner session is open the targets are re-resolved
+## but nothing is restored over the operator's live changes. Passing null
+## returns to following the tree's current scene.
+func apply_scene(level_root: Node, scene_id: String = "") -> void:
+	scene.level_override = level_root
+	_scene_id = scene_id if level_root != null else ""
+	_applied_frame = Engine.get_process_frames()
+	_apply_for_scene(get_tree().current_scene, tuner == null)
+	if tuner != null and is_instance_valid(tuner) and tuner.is_inside_tree():
+		tuner.refresh_from_tree()
+
+
+## The config section scene-scoped settings load from and save to: the id
+## apply_scene() set, else the level's (or current scene's) file path, else
+## [global].
+func scene_section(current: Node = null) -> String:
+	if is_instance_valid(scene.level_override):
+		if not _scene_id.is_empty():
+			return _scene_id
+		return GRTConfigStore.scene_section_for(scene.level_override)
+	if current == null:
+		current = get_tree().current_scene
+	return GRTConfigStore.scene_section_for(current)
+
+
 ## Re-resolves Core's view of the host game and re-points every consumer at
 ## it: the settings providers (environment, game viewport, sun), the effects
 ## (environment + the camera that renders, which hosts module compositor
@@ -356,7 +402,7 @@ func _apply_for_scene(current: Node = null, allow_restore: bool = true) -> void:
 			tuner != null, restore_on])
 	if not restore_on:
 		return
-	var section: String = GRTConfigStore.scene_section_for(current)
+	var section: String = scene_section(current)
 	# Global first, then the scene's section overrides per key.
 	var scopes: Array[String] = [GRTConfigStore.GLOBAL_SECTION]
 	if section != GRTConfigStore.GLOBAL_SECTION:
