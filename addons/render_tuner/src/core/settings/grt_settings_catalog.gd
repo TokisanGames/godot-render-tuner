@@ -54,9 +54,11 @@ func _merge_contribution(provider: GRTSettingsProvider, contribution: Dictionary
 		push_warning("GRT: interface '%s' contributed rows without a section id" % provider.section)
 		return
 	if not _sections.has(id):
+		var topic: Dictionary = GRTLayout.SECTIONS.get(id, {})
 		_sections[id] = {
-			"name": info.get("name", id.capitalize()),
-			"priority": _normalize_priority(int(info.get("priority", 1000))),
+			"name": topic.get("name", info.get("name", id.capitalize())),
+			"priority": _normalize_priority(int(topic.get("priority",
+					info.get("priority", 1000)))),
 			"family": info.get("family", ""),
 			"scopes": {},
 		}
@@ -107,7 +109,17 @@ func sections_meta() -> Array:
 			scopes.append({"id": scope_id, "title": data["scopes"][scope_id]})
 		out.append({"id": id, "name": data["name"], "family": data["family"],
 			"scopes": scopes, "priority": data["priority"]})
+	# A layout "sections" list puts its sections first, in its order.
+	var custom: Array = _user_layout.get("sections", [])
 	out.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		var ia: int = custom.find(a["id"])
+		var ib: int = custom.find(b["id"])
+		if ia >= 0 or ib >= 0:
+			if ia < 0:
+				return false
+			if ib < 0:
+				return true
+			return ia < ib
 		return int(a["priority"]) < int(b["priority"]))
 	return out
 
@@ -147,33 +159,19 @@ func set_scope(section: String, scope: String) -> void:
 	_scopes[section] = scope
 
 
-## Snapshot for grt_config's ui dict: display priorities (user-reorderable)
-## and per-section scope selections.
+## Snapshot for grt_config's ui dict: per-section scope selections, plus the
+## project's own layout layer when it has one. Section order is not saved:
+## it comes from GRTLayout.SECTIONS, or the layout layer's "sections" list.
 func ui_meta() -> Dictionary:
-	var order: Dictionary = {}
-	for id: String in _sections:
-		order[id] = _sections[id]["priority"]
-	var out: Dictionary = {"order": order, "scopes": _scopes.duplicate()}
+	var out: Dictionary = {"scopes": _scopes.duplicate()}
 	if not _user_layout.is_empty():
 		out["rows"] = _user_layout.duplicate(true)
 	return out
 
 
-## Applies persisted ui meta: configured priorities win over the interface
-## defaults, then all priorities are re-normalized to unique slots.
+## Applies persisted ui meta: scope selections and the project's layout
+## layer (rows, and optionally a "sections" order list).
 func apply_ui_meta(meta: Dictionary) -> void:
-	var order: Dictionary = meta.get("order", {})
-	if order is Dictionary:
-		for id: String in order:
-			if _sections.has(id):
-				_sections[id]["priority"] = int(order[id])
-	var used: Dictionary = {}
-	for id: String in _sections:
-		var priority: int = _sections[id]["priority"]
-		while used.has(priority):
-			priority += 1
-		_sections[id]["priority"] = priority
-		used[priority] = true
 	var scopes: Dictionary = meta.get("scopes", {})
 	if scopes is Dictionary:
 		_scopes = scopes.duplicate()

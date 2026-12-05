@@ -6,8 +6,30 @@ extends RefCounted
 ## "source/key" (e.g. "light/light_size"); section ids are the catalog's.
 ##
 ## A project can add its own layer in grt_config.ini, under [global] settings
-## -> ui -> rows, with the same four keys. It is merged over this one: its
-## hidden list adds to this one, its labels / move / order win per entry.
+## -> ui -> rows, with the same four keys plus "sections" (an Array of section
+## ids shown first, in that order). It is merged over this one: its hidden
+## list adds to this one, its labels / move / order win per entry.
+
+## The display sections by topic, in panel order: id -> name and priority.
+## Interfaces route rows into these ids; a section an interface declares that
+## is not listed here keeps the interface's own name and priority.
+const SECTIONS: Dictionary = {
+	"performance": {"name": "Resolution & performance", "priority": 0},
+	"aa": {"name": "Anti-aliasing", "priority": 1},
+	"detail": {"name": "Detail & textures", "priority": 2},
+	"light": {"name": "Lighting", "priority": 3},
+	"shadows": {"name": "Shadows", "priority": 4},
+	"ao": {"name": "Ambient Occlusion", "priority": 5},
+	"gi": {"name": "Global Illumination", "priority": 6},
+	"ssr": {"name": "Screen-space reflections", "priority": 7},
+	"ambient": {"name": "Ambient light", "priority": 8},
+	"sky": {"name": "Sky", "priority": 9},
+	"fog": {"name": "Fog", "priority": 10},
+	"volumetric_fog": {"name": "Volumetric fog", "priority": 11},
+	"glow": {"name": "Glow", "priority": 12},
+	"tonemap": {"name": "Tonemap", "priority": 13},
+	"adjust": {"name": "Color adjustments", "priority": 14},
+}
 
 ## Rows never shown. Settings that only matter with physical light units,
 ## baking, or features GRT does not drive.
@@ -30,7 +52,9 @@ const MOVE: Dictionary = {}
 
 ## Row order per section: the listed rows first, in this order; the rest
 ## follow in their generated order.
-const ORDER: Dictionary = {}
+const ORDER: Dictionary = {
+	"performance": ["engine/vsync_mode", "engine/max_fps"],
+}
 
 
 ## The built-in layer as a dictionary (the shape the ini layer uses).
@@ -52,6 +76,8 @@ static func merge(base: Dictionary, over: Dictionary) -> Dictionary:
 		if extra is Dictionary:
 			merged.merge(extra, true)
 		out[part] = merged
+	if over.get("sections") is Array:
+		out["sections"] = over["sections"]
 	return out
 
 
