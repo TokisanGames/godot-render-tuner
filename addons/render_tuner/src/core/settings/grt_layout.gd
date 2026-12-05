@@ -10,25 +10,34 @@ extends RefCounted
 ## ids shown first, in that order). It is merged over this one: its hidden
 ## list adds to this one, its labels / move / order win per entry.
 
-## The display sections by topic, in panel order: id -> name and priority.
-## Interfaces route rows into these ids; a section an interface declares that
-## is not listed here keeps the interface's own name and priority.
+## The display sections in rendering-pipeline order, top to bottom: id ->
+## name and priority. Render resolution first, then the scene content (detail,
+## lights, shadows, sky), then the lighting built on it (ambient, GI, probes),
+## the screen-space passes (GI, AO, reflections), effects (fog, depth of
+## field, glow), the final color (exposure, tonemap, adjustments) and last
+## anti-aliasing, which works on the finished image. Interfaces route rows
+## into these ids; a section an interface declares that is not listed here
+## keeps the interface's own name and priority.
 const SECTIONS: Dictionary = {
 	"performance": {"name": "Resolution & performance", "priority": 0},
-	"aa": {"name": "Anti-aliasing", "priority": 1},
-	"detail": {"name": "Detail & textures", "priority": 2},
-	"light": {"name": "Lighting", "priority": 3},
-	"shadows": {"name": "Shadows", "priority": 4},
-	"ao": {"name": "Ambient Occlusion", "priority": 5},
+	"detail": {"name": "Detail & textures", "priority": 1},
+	"light": {"name": "Lighting", "priority": 2},
+	"shadows": {"name": "Shadows", "priority": 3},
+	"sky": {"name": "Sky", "priority": 4},
+	"ambient": {"name": "Ambient light", "priority": 5},
 	"gi": {"name": "Global Illumination", "priority": 6},
-	"ssr": {"name": "Screen-space reflections", "priority": 7},
-	"ambient": {"name": "Ambient light", "priority": 8},
-	"sky": {"name": "Sky", "priority": 9},
-	"fog": {"name": "Fog", "priority": 10},
-	"volumetric_fog": {"name": "Volumetric fog", "priority": 11},
-	"glow": {"name": "Glow", "priority": 12},
-	"tonemap": {"name": "Tonemap", "priority": 13},
-	"adjust": {"name": "Color adjustments", "priority": 14},
+	"voxelgi": {"name": "VoxelGI", "priority": 7},
+	"reflection_probes": {"name": "Reflection probes", "priority": 8},
+	"ao": {"name": "Ambient Occlusion", "priority": 9},
+	"ssr": {"name": "Screen-space reflections", "priority": 10},
+	"fog": {"name": "Fog", "priority": 11},
+	"volumetric_fog": {"name": "Volumetric fog", "priority": 12},
+	"dof": {"name": "Depth of field", "priority": 13},
+	"glow": {"name": "Glow", "priority": 14},
+	"exposure": {"name": "Exposure", "priority": 15},
+	"tonemap": {"name": "Tonemap", "priority": 16},
+	"adjust": {"name": "Color adjustments", "priority": 17},
+	"aa": {"name": "Anti-aliasing", "priority": 18},
 }
 
 ## Rows never shown. Settings that only matter with physical light units,
