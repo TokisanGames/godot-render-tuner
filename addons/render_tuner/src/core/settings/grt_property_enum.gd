@@ -71,7 +71,8 @@ func target_class_name() -> String:
 		"viewport":
 			return "Viewport"
 		"light":
-			return "Light3D"
+			# directional_shadow_* only exist on the directional class.
+			return "DirectionalLight3D"
 	return ""
 
 
@@ -184,6 +185,14 @@ static func for_environment() -> GRTPropertyEnum:
 			"section": {"id": "adjust", "name": "Color adjustments", "priority": 8},
 			"filters": ["adjustment_"], "gate_key": "adjustment_enabled",
 		},
+		{
+			"section": {"id": "fog"},
+			"filters": ["fog_"], "gate_key": "fog_enabled",
+		},
+		{
+			"section": {"id": "volumetric_fog"},
+			"filters": ["volumetric_fog_"], "gate_key": "volumetric_fog_enabled",
+		},
 	]
 	return provider
 
@@ -202,6 +211,36 @@ static func for_viewport() -> GRTPropertyEnum:
 				"screen_space_aa": "Screen-space AA", "use_debanding": "Debanding",
 			},
 		},
+		{
+			"section": {"id": "performance"},
+			"keys": ["scaling_3d_mode", "scaling_3d_scale", "fsr_sharpness"],
+			"labels": {"scaling_3d_mode": "Scaling Mode",
+				"scaling_3d_scale": "3D Resolution Scale",
+				"fsr_sharpness": "FSR Sharpness (0 = sharpest)"},
+			"overrides": {"scaling_3d_scale": {"min": 0.25, "max": 2.0, "step": 0.05}},
+			# Each write reallocates the 3D render buffers.
+			"apply_on_release": ["scaling_3d_scale"],
+		},
+		{
+			"section": {"id": "detail"},
+			"keys": ["mesh_lod_threshold", "anisotropic_filtering_level",
+				"texture_mipmap_bias", "use_occlusion_culling"],
+			"labels": {"mesh_lod_threshold": "Mesh LOD Threshold (px)",
+				"anisotropic_filtering_level": "Anisotropic Filtering",
+				"texture_mipmap_bias": "Texture Mipmap Bias",
+				"use_occlusion_culling": "Occlusion Culling"},
+			"overrides": {"mesh_lod_threshold": {"min": 0.0, "max": 16.0, "step": 0.1}},
+		},
+		{
+			"section": {"id": "shadows"},
+			"keys": ["positional_shadow_atlas_size", "positional_shadow_atlas_16_bits"],
+			"labels": {"positional_shadow_atlas_size": "Omni/Spot Atlas Size",
+				"positional_shadow_atlas_16_bits": "Omni/Spot Atlas 16-bit"},
+			"overrides": {"positional_shadow_atlas_size": {
+				"options": ["Disabled", "1024", "2048", "4096", "8192", "16384"],
+				"values": [0, 1024, 2048, 4096, 8192, 16384]}},
+			"apply_on_release": ["positional_shadow_atlas_size"],
+		},
 	]
 	return provider
 
@@ -212,19 +251,24 @@ static func for_light() -> GRTPropertyEnum:
 	provider.title = "Light"
 	provider._specs = [
 		{
-			"section": {"id": "light", "name": "Lighting / shadows", "priority": 0},
-			"filters": ["light_"], "gate_exempt": true,
+			"section": {"id": "light"},
+			"filters": ["light_"],
 			"labels": {"light_energy": "Energy", "light_color": "Color",
 				"light_indirect_energy": "Indirect Energy", "light_specular": "Specular"},
 		},
 		{
-			"section": {"id": "light"},
-			"filters": ["directional_shadow_", "shadow_"], "gate_key": "shadow_enabled",
+			"section": {"id": "shadows"},
+			"filters": ["shadow_", "directional_shadow_"], "gate_key": "shadow_enabled",
 			"labels": {
 				"shadow_enabled": "Shadows",
 				"shadow_blur": "Blur", "shadow_bias": "Bias",
 				"shadow_normal_bias": "Normal Bias", "shadow_opacity": "Opacity",
-				"directional_shadow_mode": "Shadow Mode",
+				"directional_shadow_mode": "Sun Shadow Mode",
+				"directional_shadow_split_1": "Split 1",
+				"directional_shadow_split_2": "Split 2",
+				"directional_shadow_split_3": "Split 3",
+				"directional_shadow_blend_splits": "Blend Splits",
+				"directional_shadow_pancake_size": "Pancake Size",
 				"directional_shadow_max_distance": "Max Distance",
 				"directional_shadow_fade_start": "Fade Start",
 				"shadow_contact_shadows_allow": "Contact Shadows",

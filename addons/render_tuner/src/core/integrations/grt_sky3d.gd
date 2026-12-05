@@ -44,12 +44,15 @@ static func spec() -> Dictionary:
 			},
 			{
 				"section": {"id": "light"},
-				"gate_exempt": true,
-				"keys": ["sun_energy", "sun_shadow_opacity", "moon_energy",
-					"moon_shadow_opacity"],
+				"keys": ["sun_energy", "moon_energy"],
 				"labels": {"sun_energy": "Sun Energy (Sky3D)",
-					"sun_shadow_opacity": "Sun Shadow Opacity (Sky3D)",
-					"moon_energy": "Moon Energy (Sky3D)",
+					"moon_energy": "Moon Energy (Sky3D)"},
+			},
+			{
+				"section": {"id": "shadows"},
+				"gate_exempt": true,
+				"keys": ["sun_shadow_opacity", "moon_shadow_opacity"],
+				"labels": {"sun_shadow_opacity": "Sun Shadow Opacity (Sky3D)",
 					"moon_shadow_opacity": "Moon Shadow Opacity (Sky3D)"},
 			},
 			{

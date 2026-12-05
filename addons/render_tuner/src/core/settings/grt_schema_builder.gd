@@ -72,6 +72,12 @@ static func entry_from_info(info: Dictionary, label: String,
 	if info.is_empty():
 		return {}
 	var key: String = info["name"]
+	# An explicit option list turns an int into an enum (e.g. shadow atlas
+	# sizes, which the engine only hints as a range).
+	if overrides.has("options"):
+		return {"key": key, "label": label, "type": "enum",
+			"options": overrides["options"],
+			"values": overrides.get("values", range(overrides["options"].size()))}
 	var kind: int = int(info["type"])
 	var hint: int = int(info["hint"])
 	var hint_text: String = info["hint_string"]

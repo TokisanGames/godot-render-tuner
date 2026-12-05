@@ -45,6 +45,7 @@ func _init() -> void:
 	catalog.register(GRTPropertyEnum.for_viewport())
 	catalog.register(GRTPropertyEnum.for_light())
 	catalog.register(GRTRenderingServerSettings.new())
+	catalog.register(GRTEngineSettings.new())
 	catalog.register(GRTProjectSettings.new())
 
 
