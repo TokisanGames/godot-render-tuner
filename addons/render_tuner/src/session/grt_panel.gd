@@ -324,15 +324,29 @@ func _make_resettable(row: HBoxContainer, reset: Callable) -> void:
 
 
 ## Standard slider row: value readout on the right, label click resets.
+## With `apply_on_release`, a drag only moves the readout and the value is
+## applied once when the drag ends — for settings whose every write costs
+## engine work (buffer reallocation, cascade or pipeline rebuilds). Clicks on
+## the track and wheel steps still apply immediately: they are single writes.
 func _slider_row(parent: Container, label_text: String, slider: HSlider,
-		on_change: Callable, reset: Callable) -> void:
+		on_change: Callable, reset: Callable, apply_on_release: bool = false) -> void:
 	var value_label := Label.new()
 	value_label.add_theme_font_size_override("font_size", 12)
 	value_label.custom_minimum_size = Vector2(44.0, 0.0)
 	value_label.text = String.num(slider.value, 4)
+	# Lambdas capture locals by value: a one-element array is shared state.
+	var dragging: Array[bool] = [false]
+	if apply_on_release:
+		slider.drag_started.connect(func() -> void: dragging[0] = true)
+		slider.drag_ended.connect(func(value_changed: bool) -> void:
+			dragging[0] = false
+			if value_changed:
+				on_change.call(slider.value)
+		)
 	slider.value_changed.connect(func(value: float) -> void:
 		value_label.text = String.num(value, 4)
-		on_change.call(value)
+		if not dragging[0]:
+			on_change.call(value)
 	)
 	# The readout is updated together with the slider by row refreshers.
 	slider.set_meta("value_label", value_label)
@@ -596,7 +610,8 @@ func _add_float_row(parent: Container, row: Dictionary) -> void:
 			_settings.reset(source, key)
 			slider.set_value_no_signal(_number(
 				_settings.get_value(source, key), slider.min_value))
-			_update_value_label(slider))
+			_update_value_label(slider),
+		bool(row.get("apply_on_release", false)))
 	_register_refresher(slider, func() -> void:
 		var value: Variant = _settings.get_value(source, key)
 		slider.set_value_no_signal(_number(value, slider.min_value))
@@ -619,7 +634,8 @@ func _add_int_row(parent: Container, row: Dictionary) -> void:
 			_settings.reset(source, key)
 			slider.set_value_no_signal(_number(
 				_settings.get_value(source, key), slider.min_value))
-			_update_value_label(slider))
+			_update_value_label(slider),
+		bool(row.get("apply_on_release", false)))
 	_register_refresher(slider, func() -> void:
 		var value: Variant = _settings.get_value(source, key)
 		slider.set_value_no_signal(_number(value, slider.min_value))

@@ -91,6 +91,7 @@ func _build_contribution(spec: Dictionary) -> Dictionary:
 	var labels: Dictionary = spec.get("labels", {})
 	var overrides: Dictionary = spec.get("overrides", {})
 	var hidden: Dictionary = spec.get("hidden", {})
+	var release: Array = spec.get("apply_on_release", [])
 	var gate_key: String = spec.get("gate_key", "")
 	var keys: Array = spec.get("keys", [])
 	if keys.is_empty() and not filters.is_empty():
@@ -105,6 +106,8 @@ func _build_contribution(spec: Dictionary) -> Dictionary:
 		var row: Dictionary = build_row(entry, spec)
 		row["hidden"] = bool(hidden.get(key, false))
 		row["gate"] = key == gate_key
+		if release.has(key):
+			row["apply_on_release"] = true
 		rows.append(row)
 	var contribution: Dictionary = {
 		"section": spec.get("section", {}),
@@ -153,6 +156,9 @@ static func for_environment() -> GRTPropertyEnum:
 			"section": {"id": "gi"},
 			"scope": "sdfgi", "effect": "sdfgi", "filters": ["sdfgi_"],
 			"hidden": {"sdfgi_enabled": true},
+			# Each of these re-creates the SDFGI cascades.
+			"apply_on_release": ["sdfgi_cascades", "sdfgi_min_cell_size",
+				"sdfgi_cascade0_distance", "sdfgi_max_distance"],
 		},
 		{
 			"section": {"id": "ambient", "name": "Ambient light", "priority": 3},
