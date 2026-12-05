@@ -24,6 +24,13 @@ var _sections: Dictionary = {}
 var _rows: Dictionary = {}
 ## Persisted per-section scope selections: section id -> scope id.
 var _scopes: Dictionary = {}
+## The project's own layout layer from grt_config (ui -> rows), kept so it
+## round-trips through ui_meta().
+var _user_layout: Dictionary = {}
+## Display rows after the layout layer (GRTLayout): section id -> rows.
+## Rebuilt lazily whenever rows or the layout change.
+var _view: Dictionary = {}
+var _view_dirty: bool = true
 
 
 ## Registers an interface and merges its contributions into the registry.
@@ -60,6 +67,7 @@ func _merge_contribution(provider: GRTSettingsProvider, contribution: Dictionary
 		_rows[id] = []
 	for row: Dictionary in contribution.get("rows", []):
 		_rows[id].append(row)
+	_view_dirty = true
 
 
 ## Slots a new section at its declared priority, or the next free slot.
@@ -104,8 +112,13 @@ func sections_meta() -> Array:
 	return out
 
 
+## A section's display rows: generated rows with the layout layer applied
+## (hidden, renamed, reordered, regrouped).
 func rows(section: String) -> Array:
-	return _rows.get(section, [])
+	if _view_dirty:
+		_view = GRTLayout.apply(GRTLayout.merge(GRTLayout.defaults(), _user_layout), _rows)
+		_view_dirty = false
+	return _view.get(section, [])
 
 
 ## A section renders when at least one of its rows' source interfaces has a
@@ -140,7 +153,10 @@ func ui_meta() -> Dictionary:
 	var order: Dictionary = {}
 	for id: String in _sections:
 		order[id] = _sections[id]["priority"]
-	return {"order": order, "scopes": _scopes.duplicate()}
+	var out: Dictionary = {"order": order, "scopes": _scopes.duplicate()}
+	if not _user_layout.is_empty():
+		out["rows"] = _user_layout.duplicate(true)
+	return out
 
 
 ## Applies persisted ui meta: configured priorities win over the interface
@@ -161,3 +177,6 @@ func apply_ui_meta(meta: Dictionary) -> void:
 	var scopes: Dictionary = meta.get("scopes", {})
 	if scopes is Dictionary:
 		_scopes = scopes.duplicate()
+	var layout: Variant = meta.get("rows", {})
+	_user_layout = layout.duplicate(true) if layout is Dictionary else {}
+	_view_dirty = true
