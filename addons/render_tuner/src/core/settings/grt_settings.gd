@@ -194,6 +194,26 @@ func is_unknown(section: String, key: String) -> bool:
 			and not has_override(section, key)
 
 
+## True when the key's effective value differs from the default a reset
+## restores (the panel's italic label). Numbers and colors compare
+## approximately, so a slider landing on the default reads as unchanged.
+func is_modified(section: String, key: String) -> bool:
+	var value: Variant = get_value(section, key)
+	var default: Variant = get_default(section, key)
+	if value == null or default == null:
+		return false
+	return not _same(value, default)
+
+
+static func _same(a: Variant, b: Variant) -> bool:
+	var numeric: Array[int] = [TYPE_INT, TYPE_FLOAT, TYPE_BOOL]
+	if numeric.has(typeof(a)) and numeric.has(typeof(b)):
+		return is_equal_approx(float(a), float(b))
+	if a is Color and b is Color:
+		return (a as Color).is_equal_approx(b)
+	return typeof(a) == typeof(b) and a == b
+
+
 ## Resets every visible key of a section (the panel's group reset).
 func reset_section(section: String) -> void:
 	var provider: GRTSettingsProvider = catalog.get_provider(section)

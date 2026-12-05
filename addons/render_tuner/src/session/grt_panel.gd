@@ -8,7 +8,8 @@ extends PanelContainer
 ## lives in the engine interfaces and the section registry. Family sections
 ## (Ambient Occlusion) bind their selector to the effects model, so selecting
 ## a member also activates it. Clicking a value row's label resets it to the
-## engine default.
+## default; a row whose value differs from that default shows its label in
+## italics.
 
 var _effects: GRTEffects
 var _toggles: GRTSceneToggles
@@ -52,9 +53,11 @@ var _row_refreshers: Array[Dictionary] = []
 ## While building a persistent section its rows register refreshers; family
 ## and scope row groups are rebuilt wholesale instead.
 var _persistent_rows: bool = false
-## Every rendered setting row: {source, key, value: Control, readout: Label or
-## null, clear: Button}. Drives the clear X and the unknown-value styling.
+## Every rendered setting row: {source, key, label: Label}. Drives the italic
+## "not at its default" label.
 var _row_states: Array[Dictionary] = []
+## The theme font slanted, shared by every italic label (built on first use).
+var _italic_font: FontVariation
 
 ## Modules referenced by the note when their directory is not installed.
 const KNOWN_MODULES: Array[String] = ["xegtao", "cortao"]
@@ -593,55 +596,38 @@ func _refresh_rows() -> void:
 	_update_row_states()
 
 
-## Adds the clear X to a setting row and registers it for state updates.
-## The X keeps its space while hidden so values never shift sideways.
-func _track_setting_row(row_box: HBoxContainer, source: String, key: String,
-		value_control: Control, readout: Label = null) -> void:
-	var clear := Button.new()
-	clear.text = "✕"
-	clear.flat = true
-	clear.focus_mode = Control.FOCUS_NONE
-	clear.tooltip_text = "Clear the change (back to the starting value)"
-	clear.add_theme_font_size_override("font_size", 11)
-	clear.custom_minimum_size = Vector2(18.0, 0.0)
-	clear.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	clear.pressed.connect(func() -> void:
-		_settings.clear(source, key)
-		_refresh_rows())
-	row_box.add_child(clear, true)
-	var state: Dictionary = {"source": source, "key": key, "value": value_control,
-		"readout": readout, "clear": clear}
+## Registers a setting row for the italic "not at its default" label.
+func _track_setting_row(row_box: HBoxContainer, source: String, key: String) -> void:
+	var state: Dictionary = {"source": source, "key": key,
+		"label": row_box.get_child(0) as Label}
 	_row_states.append(state)
 	_update_row_state(state)
 
 
 func _update_row_states() -> void:
 	_row_states = _row_states.filter(func(state: Dictionary) -> bool:
-		return is_instance_valid(state["clear"]))
+		return is_instance_valid(state["label"]))
 	for state: Dictionary in _row_states:
 		_update_row_state(state)
 
 
-## Changed rows show the X. A value the engine cannot read back shows greyed
-## with a blank readout until it is set; the label stays as it is.
+## The label turns italic while the value differs from the default a label
+## click restores, and upright again once it matches.
 func _update_row_state(state: Dictionary) -> void:
-	var source: String = state["source"]
-	var key: String = state["key"]
-	var clear: Button = state["clear"]
-	var changed: bool = _settings.has_override(source, key)
-	clear.modulate.a = 1.0 if changed else 0.0
-	clear.disabled = not changed
-	clear.mouse_filter = Control.MOUSE_FILTER_STOP if changed else Control.MOUSE_FILTER_IGNORE
-	var unknown: bool = _settings.is_unknown(source, key)
-	var value_control: Control = state["value"]
-	value_control.modulate = Color(1.0, 1.0, 1.0, 0.35) if unknown else Color.WHITE
-	value_control.tooltip_text = "Current value unknown: the engine cannot read it back. Shown: the project default." if unknown else ""
-	var readout: Label = state["readout"]
-	if readout != null:
-		if unknown:
-			readout.text = "—"
-		elif value_control is Range:
-			readout.text = String.num((value_control as Range).value, 4)
+	var label: Label = state["label"]
+	if _settings.is_modified(state["source"], state["key"]):
+		label.add_theme_font_override("font", _get_italic_font())
+	else:
+		label.remove_theme_font_override("font")
+
+
+func _get_italic_font() -> FontVariation:
+	if _italic_font == null:
+		_italic_font = FontVariation.new()
+		_italic_font.base_font = get_theme_default_font()
+		_italic_font.variation_transform = Transform2D(Vector2(1.0, 0.0),
+				Vector2(0.2, 1.0), Vector2.ZERO)
+	return _italic_font
 
 
 ## Updates a slider's value readout (also called by row refreshers, which
@@ -671,7 +657,7 @@ func _add_float_row(parent: Container, row: Dictionary) -> void:
 				_settings.get_value(source, key), slider.min_value))
 			_update_value_label(slider),
 		bool(row.get("apply_on_release", false)))
-	_track_setting_row(row_box, source, key, slider, slider.get_meta("value_label"))
+	_track_setting_row(row_box, source, key)
 	_register_refresher(slider, func() -> void:
 		var value: Variant = _settings.get_value(source, key)
 		slider.set_value_no_signal(_number(value, slider.min_value))
@@ -696,7 +682,7 @@ func _add_int_row(parent: Container, row: Dictionary) -> void:
 				_settings.get_value(source, key), slider.min_value))
 			_update_value_label(slider),
 		bool(row.get("apply_on_release", false)))
-	_track_setting_row(row_box, source, key, slider, slider.get_meta("value_label"))
+	_track_setting_row(row_box, source, key)
 	_register_refresher(slider, func() -> void:
 		var value: Variant = _settings.get_value(source, key)
 		slider.set_value_no_signal(_number(value, slider.min_value))
@@ -713,7 +699,7 @@ func _add_bool_row(parent: Container, row: Dictionary) -> void:
 		_settings.set_value(source, key, on)
 	)
 	var row_box: HBoxContainer = _add_row(parent, row["label"], check)
-	_track_setting_row(row_box, source, key, check)
+	_track_setting_row(row_box, source, key)
 	_register_refresher(check, func() -> void:
 		check.set_pressed_no_signal(bool(_settings.get_value(source, key))))
 
@@ -731,7 +717,7 @@ func _add_color_row(parent: Container, row: Dictionary) -> void:
 		_settings.set_value(source, key, color)
 	)
 	var row_box: HBoxContainer = _add_row(parent, row["label"], picker)
-	_track_setting_row(row_box, source, key, picker)
+	_track_setting_row(row_box, source, key)
 	_make_resettable(row_box, func() -> void:
 		_settings.reset(source, key)
 		var current: Variant = _settings.get_value(source, key)
@@ -766,7 +752,7 @@ func _add_enum_row(parent: Container, row: Dictionary) -> void:
 		_settings.set_value(source, key, values[index])
 	)
 	var row_box: HBoxContainer = _add_row(parent, row["label"], select)
-	_track_setting_row(row_box, source, key, select)
+	_track_setting_row(row_box, source, key)
 	_make_resettable(row_box, func() -> void:
 		_settings.reset(source, key)
 		var value: int = int(_number(_settings.get_value(source, key), 0.0))
