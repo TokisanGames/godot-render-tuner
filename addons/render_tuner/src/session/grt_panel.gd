@@ -71,6 +71,8 @@ func _ready() -> void:
 	offset_right = 0.0
 	offset_top = 0.0
 	offset_bottom = 0.0
+	# A row wider than the panel must push it left, never off the screen edge.
+	grow_horizontal = Control.GROW_DIRECTION_BEGIN
 
 	var margin := MarginContainer.new()
 	margin.add_theme_constant_override("margin_left", 12)
@@ -747,6 +749,10 @@ func _add_enum_row(parent: Container, row: Dictionary) -> void:
 	var select := OptionButton.new()
 	select.add_theme_font_size_override("font_size", 12)
 	select.focus_mode = Control.FOCUS_NONE
+	# Long option names ("FSR 2.2 (Slow)", "Adaptive") must not widen the
+	# panel: the button takes the row's width and clips its text.
+	select.fit_to_longest_item = false
+	select.clip_text = true
 	for option: String in row["options"]:
 		select.add_item(option)
 	# Optional "values" maps option index -> stored value (defaults to index).
