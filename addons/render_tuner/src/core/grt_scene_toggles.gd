@@ -55,7 +55,8 @@ func configure(env: Environment, lights: Array,
 		_sky_saved = {}
 		_sky_off = false
 		set_sky_off(true)
-	if _lighting_saved.is_empty() or root_changed:
+	if _lighting_off:
+		# Zero any light that arrived with the re-point (a replacement sun).
 		_apply_lighting_state()
 	if root_changed and _textures_off:
 		# New level: re-white its meshes (the old overrides died with them).
@@ -167,22 +168,25 @@ func set_lighting_off(off: bool) -> void:
 		feature_state_changed.emit()
 
 
-## Saves each light's energy (once) and applies the current toggle state.
-## Called from the toggle and from configure() after a light re-point, so a
-## replacement sun is zeroed or restored like the original was.
+## Applies the current toggle state. Off: saves each light's energy (once)
+## and zeroes it; called again from configure() after a light re-point, so a
+## replacement sun is zeroed too. On: restores exactly the energies GRT
+## zeroed, then forgets them — while lighting is on the host owns its lights'
+## energy (a day/night rig animates it), so nothing is ever written.
 func _apply_lighting_state() -> void:
-	var valid: int = 0
-	for light: Light3D in _lights:
+	GRTLog.debug("lighting state: %d lights, off=%s" % [_lights.size(), _lighting_off])
+	if _lighting_off:
+		for light: Variant in _lights:
+			if not is_instance_valid(light):
+				continue
+			if not _lighting_saved.has(light):
+				_lighting_saved[light] = light.light_energy
+			light.light_energy = 0.0
+		return
+	for light: Variant in _lighting_saved:
 		if is_instance_valid(light):
-			valid += 1
-	GRTLog.debug("lighting state: %d/%d lights valid, off=%s"
-			% [valid, _lights.size(), _lighting_off])
-	for light: Light3D in _lights:
-		if not is_instance_valid(light):
-			continue
-		if not _lighting_saved.has(light):
-			_lighting_saved[light] = light.light_energy
-		light.light_energy = 0.0 if _lighting_off else _lighting_saved[light]
+			light.light_energy = _lighting_saved[light]
+	_lighting_saved.clear()
 
 
 func toggle_lighting() -> void:
