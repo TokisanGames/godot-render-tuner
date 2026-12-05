@@ -79,7 +79,9 @@ func _ready() -> void:
 	# already paused stays paused after the tuner goes away.
 	_was_paused = get_tree().paused
 	_prev_mouse_mode = Input.mouse_mode
-	_prev_camera = get_viewport().get_camera_3d()
+	# The game's camera may live in a SubViewport (a game rendering its 3D
+	# through one has no camera in the root window): search every viewport.
+	_prev_camera = GRTScene.find_camera(get_tree().root)
 	# The session always opens in mouse-free mode (the host may have captured
 	# it before the overlay came up): the snapshot above restores whatever the
 	# host had at close.
@@ -87,16 +89,19 @@ func _ready() -> void:
 	scene = GRTScene.new()
 	scene.level_root = get_tree().current_scene
 	scene.environment = GRTScene.resolve_environment(scene.level_root,
-			get_tree().root)
-	scene.sun = GRTScene.resolve_sun(scene.level_root, get_tree().root)
-	scene.lights = GRTScene.find_lights(get_tree().root)
+			get_tree().root, _prev_camera)
+	scene.sun = GRTScene.resolve_sun(scene.level_root, get_tree().root, _prev_camera)
+	scene.lights = GRTScene.find_lights(get_tree().root,
+			GRTScene.camera_world(_prev_camera))
 	persist = bool(autoload.prefs.get_value("persist", true))
-	# The fly camera starts where the game's view is right now: transform and
-	# FOV copied from whatever camera is current at open.
-	camera = GRTFlyCamera.spawn(_prev_camera, self)
+	# The fly camera starts where the game's view is right now: transform, FOV
+	# and render setup copied from whatever camera is current at open, and it
+	# lives in the viewport that actually shows the game's 3D.
+	camera = GRTFlyCamera.spawn(_prev_camera,
+			GRTScene.find_game_viewport(get_tree().root))
 	scene.camera = camera
 	_wire_camera()
-	autoload.ensure_settings(scene.environment, get_viewport(), scene.sun)
+	autoload.ensure_settings(scene.environment, _game_viewport(), scene.sun)
 	effects = autoload.ensure_effects(scene.environment, camera)
 	toggles = autoload.ensure_toggles(scene.environment, scene.lights,
 			scene.level_root)
@@ -207,7 +212,7 @@ func _refresh_scene_refs() -> bool:
 		scene.level_root = get_tree().current_scene
 	var attrs_changed: bool = false
 	if camera != null and is_instance_valid(camera):
-		attrs_changed = camera.sync_inherited_attributes(scene.level_root)
+		attrs_changed = camera.sync_from_host(_prev_camera, scene.level_root)
 	# The effects' camera must be ours while the session owns the view.
 	var camera_mine: bool = effects == null or effects._camera == camera
 	var changed: bool = scene.resolve(scene.level_root, get_tree().root, camera)
@@ -219,7 +224,7 @@ func _refresh_scene_refs() -> bool:
 		toggles.configure(scene.environment, scene.lights, scene.level_root)
 	# Re-point the settings providers at the live environment/viewport/sun
 	# (a target change captures a fresh baseline and replays the overrides).
-	autoload.ensure_settings(scene.environment, get_viewport(), scene.sun)
+	autoload.ensure_settings(scene.environment, _game_viewport(), scene.sun)
 	if panel != null:
 		panel.retarget_sun(scene.sun)
 	return true
@@ -318,8 +323,16 @@ func _wire_camera() -> void:
 	# applied twice.
 	camera.set_process_unhandled_input(true)
 	camera.sync_orientation()
-	camera.sync_inherited_attributes(scene.level_root)
+	camera.sync_from_host(_prev_camera, scene.level_root)
 	camera.save_home_pose()
+
+
+## The viewport that renders the game's 3D: the fly camera's (it is spawned
+## there), else the game viewport search's answer.
+func _game_viewport() -> Viewport:
+	if camera != null and is_instance_valid(camera) and camera.is_inside_tree():
+		return camera.get_viewport()
+	return GRTScene.find_game_viewport(get_tree().root)
 
 
 func _build_scope_selector() -> HBoxContainer:

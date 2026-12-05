@@ -34,6 +34,8 @@ var _has_home: bool = false
 ## The camera attributes the inherited copy was made from, so a host that
 ## swaps its WorldEnvironment (and its attributes) gets re-synced.
 var _attrs_source: CameraAttributes
+## The host camera's environment override last mirrored (null = none).
+var _env_source: Environment
 
 
 func _ready() -> void:
@@ -42,11 +44,13 @@ func _ready() -> void:
 
 
 ## Spawns a session camera next to the source camera's viewport. The scene's
-## active camera is only read for a starting pose, never reparented or
-## reconfigured: that keeps cameras with custom scripts out of GRT's type
-## assumptions. A SubViewport-hosted game renders through its own viewport, so
-## the fly camera (and any compositor effect on it) must live there to be
-## visible. `fallback_parent` hosts the camera when the scene has none.
+## active camera is only read for a starting pose and render setup, never
+## reparented or reconfigured: that keeps cameras with custom scripts out of
+## GRT's type assumptions. A SubViewport-hosted game renders through its own
+## viewport, so the fly camera (and any compositor effect on it) must live
+## there to be visible — a camera in any other viewport renders a second, hidden
+## copy of the world. `fallback_parent` (the game viewport) hosts the camera
+## when the scene has none.
 static func spawn(from: Camera3D, fallback_parent: Node) -> GRTFlyCamera:
 	var parent: Node = fallback_parent
 	if from != null and is_instance_valid(from) and from.get_viewport() != null:
@@ -57,6 +61,7 @@ static func spawn(from: Camera3D, fallback_parent: Node) -> GRTFlyCamera:
 	fly.name = "GRTFlyCamera"
 	parent.add_child(fly, true)
 	if from != null and is_instance_valid(from):
+		fly.copy_render_setup_from(from)
 		fly.copy_pose_from(from)
 	else:
 		fly.position = Vector3(0.0, 1.8, 5.0)
@@ -81,15 +86,49 @@ func copy_pose_from(from: Camera3D) -> void:
 	save_home_pose()
 
 
+## Copies what makes the host camera's image look the way it does, so the
+## session view renders the same frame the game would (and costs the same):
+## clip planes (near plane = depth precision, which the AO modules read; far
+## plane = how much terrain and foliage draws), visible layers, aspect mode,
+## and the host's compositor effects (shallow copy: GRT attaches its modules
+## to the copy, never to the host's resource). The environment and camera
+## attributes are mirrored by sync_from_host.
+func copy_render_setup_from(from: Camera3D) -> void:
+	near = from.near
+	far = from.far
+	cull_mask = from.cull_mask
+	keep_aspect = from.keep_aspect
+	if from.compositor != null:
+		compositor = from.compositor.duplicate()
+
+
+## Mirrors the host camera's environment override and camera attributes, which
+## the host may swap at any time (day/night, interiors). Returns true when
+## anything changed.
+func sync_from_host(host: Camera3D, level_root: Node) -> bool:
+	var changed: bool = false
+	var host_valid: bool = host != null and is_instance_valid(host)
+	var host_env: Environment = host.environment if host_valid else null
+	if host_env != _env_source:
+		_env_source = host_env
+		environment = host_env
+		changed = true
+	var host_attrs: CameraAttributes = host.attributes if host_valid else null
+	if sync_inherited_attributes(level_root, host_attrs):
+		changed = true
+	return changed
+
+
 ## The fly camera must never show the host's depth of field. A camera without
 ## its own attributes inherits the World3D's camera_attributes (set by
 ## WorldEnvironment), and a host camera rig that drives DOF at runtime (an
 ## autofocus rig racks focus through that shared resource) would blur the
-## tuner's view. Give the camera a copy of the host attributes with both DOF
+## tuner's view. Give the camera a copy of the host attributes — the host
+## camera's own (`override`) if it has them, else the world's — with both DOF
 ## directions forced off, keeping exposure/auto-exposure. Re-synced when the
-## host swaps its WorldEnvironment. Returns true when anything changed.
-func sync_inherited_attributes(level_root: Node) -> bool:
-	var source: CameraAttributes = _find_world_attributes(level_root)
+## host swaps them. Returns true when anything changed.
+func sync_inherited_attributes(level_root: Node, override: CameraAttributes = null) -> bool:
+	var source: CameraAttributes = override if override != null 			else _find_world_attributes(level_root)
 	if source == _attrs_source and (source == null) == (attributes == null):
 		return false
 	_attrs_source = source

@@ -292,18 +292,22 @@ func save_state(scope: String) -> void:
 ## (adoption) always happens so the panel mirrors reality.
 func _apply_for_scene(scene: Node = null, allow_restore: bool = true) -> void:
 	var scan_root: Node = scene if scene != null else get_tree().root
-	var env: Environment = GRTScene.find_environment(scan_root)
+	# While a session is open its fly camera owns the view; otherwise the
+	# game's current camera hosts the effects. The camera is found across all
+	# viewports: a game rendering through a SubViewport has none in the root.
+	var camera: Camera3D = GRTScene.find_camera(get_tree().root)
+	if tuner != null and is_instance_valid(tuner.camera):
+		camera = tuner.camera
+	var env: Environment = GRTScene.resolve_environment(scene, get_tree().root, camera)
 	if env == null:
 		GRTLog.debug("apply: no environment found for scene=%s" % scene)
 		return
-	var sun: DirectionalLight3D = GRTScene.find_sun(scan_root)
-	var lights: Array[DirectionalLight3D] = GRTScene.find_lights(get_tree().root)
-	var viewport: Viewport = scan_root.get_viewport()
-	# While a session is open its fly camera owns the view; otherwise the
-	# game's current camera hosts the effects.
-	var camera: Camera3D = GRTScene.find_camera(scan_root)
-	if tuner != null and tuner.camera != null:
-		camera = tuner.camera
+	var sun: DirectionalLight3D = GRTScene.resolve_sun(scene, get_tree().root, camera)
+	var lights: Array[DirectionalLight3D] = GRTScene.find_lights(get_tree().root,
+			GRTScene.camera_world(camera))
+	# Viewport settings (scaling, AA, debug draw…) belong on the viewport that
+	# renders the game's 3D, which is not necessarily the root window.
+	var viewport: Viewport = camera.get_viewport() if camera != null 			else GRTScene.find_game_viewport(get_tree().root)
 	var level_root: Node = scene if scene != null else scan_root
 	var facade: GRTSettings = ensure_settings(env, viewport, sun)
 	var manager: GRTEffects = ensure_effects(env, camera)
