@@ -282,14 +282,11 @@ func _refresh_ui_layer() -> void:
 	if _ui_layer == null or not is_instance_valid(_ui_layer):
 		return
 	var top: int = 0
-	# Game CanvasLayers are usually nested under the main scene, not direct
-	# children of the root, so scan the whole tree but only count layers in the
-	# root viewport (a layer inside a SubViewport cannot cover our UI).
-	for node: Node in get_tree().root.find_children("*", "CanvasLayer", true, false):
-		var layer_node := node as CanvasLayer
-		if layer_node == null or layer_node == _ui_layer:
-			continue
-		if layer_node.get_viewport() == get_tree().root:
+	# Game CanvasLayers are usually nested under the main scene; Core's index
+	# has them all. Only layers in the root viewport count (a layer inside a
+	# SubViewport cannot cover our UI).
+	for layer_node: CanvasLayer in scene.canvas_layers_in(get_tree().root):
+		if layer_node != _ui_layer:
 			top = maxi(top, layer_node.layer)
 	_ui_layer.layer = maxi(UI_LAYER_MIN, top + 1)
 

@@ -25,6 +25,9 @@ const PLUGIN_PATH := "res://addons/render_tuner/plugin.cfg"
 @export_custom(PROPERTY_HINT_NONE, "", PROPERTY_USAGE_EDITOR | PROPERTY_USAGE_READ_ONLY)
 var version: String = "0.3.0"
 
+## The event-fed index of the few node kinds targets are resolved from
+## (seeded once at startup, then maintained by node_added / node_removed).
+var index: GRTNodeIndex
 ## Core's single resolved view of the host game (game viewport, game camera,
 ## the rendering camera, environment, sun, lights, level root). Re-resolved by
 ## retarget() on tree events; a session sets its camera_override.
@@ -43,6 +46,8 @@ var store: GRTConfigStore
 ## close_tuner(). Null while the game runs untouched.
 var tuner: GRTTuner
 
+## The root window, cached for the per-node event filter.
+var _root: Window
 var _apply_scheduled: bool = false
 var _reapply_scheduled: bool = false
 
@@ -52,7 +57,9 @@ func _ready() -> void:
 		return
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	store = GRTConfigStore.new()
-	scene = GRTScene.new()
+	_root = get_tree().root
+	index = GRTNodeIndex.new()
+	scene = GRTScene.new(index)
 	prefs = GRTPrefs.new()
 	prefs.load(store.load_settings(GRTConfigStore.GLOBAL_SECTION).get("grt", {}))
 	prefs.prefs_changed.connect(_save_prefs)
@@ -62,6 +69,9 @@ func _ready() -> void:
 	# its environment or camera orphans the providers and needs a re-resolve.
 	get_tree().node_added.connect(_on_node_added)
 	get_tree().node_removed.connect(_on_node_removed)
+	# The one walk of the tree GRT ever does: the boot scene is already in the
+	# tree, so seed the index with it. Events keep it current from here on.
+	index.seed(get_tree().root)
 	# Input priority: this autoload must stay the LAST root child so its
 	# `_input` hotkey handler runs before any host node's `_input`.
 	get_tree().root.child_order_changed.connect(_reassert_order)
@@ -112,10 +122,16 @@ func _reassert_order_deferred() -> void:
 ## layers (a host layer above the tuner UI) and SubViewports (the game view
 ## moving) — because the session re-resolves on events instead of scanning
 ## the tree periodically. Outside a session those would only cost restores.
+##
+## This runs for every node a level loads, so the common case (an irrelevant
+## node) costs one index probe and one parent check.
 func _on_node_added(node: Node) -> void:
-	if node is WorldEnvironment or node is Camera3D \
-			or node.get_parent() == get_tree().root \
-			or (tuner != null and _session_relevant(node)):
+	if index.candidates.has(node.get_class()) and index.add(node):
+		if node is WorldEnvironment or node is Camera3D \
+				or (tuner != null and _session_relevant(node)):
+			_schedule_apply()
+			return
+	if node.get_parent() == _root:
 		_schedule_apply()
 
 
@@ -123,9 +139,10 @@ func _on_node_added(node: Node) -> void:
 ## orphans the providers' cached environment: re-resolve as soon as the tree
 ## settles, so the saved settings land on whatever environment is live now.
 func _on_node_removed(node: Node) -> void:
-	if node is WorldEnvironment or node is Camera3D \
-			or (tuner != null and _session_relevant(node)):
-		_schedule_apply()
+	if index.candidates.has(node.get_class()) and index.remove(node):
+		if node is WorldEnvironment or node is Camera3D \
+				or (tuner != null and _session_relevant(node)):
+			_schedule_apply()
 
 
 func _session_relevant(node: Node) -> bool:
