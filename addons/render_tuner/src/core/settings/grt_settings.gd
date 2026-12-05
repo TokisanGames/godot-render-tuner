@@ -224,36 +224,47 @@ func apply_overrides(section: String) -> void:
 
 ## Re-points every object-backed provider at the host's live targets. On a
 ## target change the provider captures a fresh baseline FIRST (the new
-## target's own state), then the facade replays the overrides on top, so a
-## host swapping its WorldEnvironment keeps the tuning and its own look as
-## the new baseline. Returns true when any target changed.
+## target's own state), then the facade replays that provider's overrides on
+## top, so a host swapping its WorldEnvironment keeps the tuning and its own
+## look as the new baseline. Only providers whose target actually changed (or
+## that just captured their first baseline) are touched: an unchanged target
+## already holds every override, and re-writing it would re-trigger engine
+## work (buffer reallocation, pipeline rebuilds) for nothing. Returns true
+## when any target changed.
 func rebind_targets(env: Environment, viewport: Viewport, sun: DirectionalLight3D) -> bool:
-	var changed: bool = false
+	var rebound: Array[GRTSettingsProvider] = []
 	for pair: Array in [["environment", env], ["viewport", viewport], ["light", sun]]:
 		var provider := catalog.get_provider(pair[0]) as GRTPropertyEnum
 		if provider != null and provider.bind(pair[1]):
 			provider.capture_baseline()
-			changed = true
+			rebound.append(provider)
+	var changed: bool = not rebound.is_empty()
 	# Providers without bind targets (RenderingServer, ProjectSettings) still
 	# capture their baseline once, so resets and delta persistence work.
 	for provider: GRTSettingsProvider in catalog.providers():
 		if provider.has_target() and not provider.has_baseline():
 			provider.capture_baseline()
-	# Replay overrides onto any provider that now has a live target.
-	for section: String in _overrides:
-		var provider: GRTSettingsProvider = catalog.get_provider(section)
-		if provider == null or not provider.has_target():
-			continue
-		var overrides: Dictionary = _overrides[section]
-		var pruned: Array[String] = []
-		for key: String in overrides:
-			if provider.has_key(key):
-				provider.set_live(key, overrides[key])
-				if overrides[key] == provider.get_baseline(key):
-					pruned.append(key)
-		for key: String in pruned:
-			overrides.erase(key)
+			rebound.append(provider)
+	for provider: GRTSettingsProvider in rebound:
+		_replay_overrides(provider)
 	return changed
+
+
+## Writes a provider's recorded overrides onto its (new) live target. An
+## override that equals the new target's own state is pruned: it is no longer
+## a change.
+func _replay_overrides(provider: GRTSettingsProvider) -> void:
+	if not provider.has_target() or not _overrides.has(provider.section):
+		return
+	var overrides: Dictionary = _overrides[provider.section]
+	var pruned: Array[String] = []
+	for key: String in overrides:
+		if provider.has_key(key):
+			provider.set_live(key, overrides[key])
+			if overrides[key] == provider.get_baseline(key):
+				pruned.append(key)
+	for key: String in pruned:
+		overrides.erase(key)
 
 
 # --- Persistence ------------------------------------------------------------
