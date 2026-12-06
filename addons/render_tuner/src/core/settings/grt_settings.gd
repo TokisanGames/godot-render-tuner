@@ -51,7 +51,7 @@ func _init() -> void:
 	catalog.register(GRTGroupProvider.for_camera_attributes())
 	catalog.register(GRTGroupProvider.for_voxel_gi())
 	catalog.register(GRTGroupProvider.for_reflection_probes())
-	catalog.register(GRTRenderingServerSettings.new())
+	catalog.register(GRTRenderingServer.new())
 	catalog.register(GRTEngineSettings.new())
 	catalog.register(GRTProjectSettings.new())
 

@@ -1,4 +1,4 @@
-class_name GRTRenderingServerSettings
+class_name GRTRenderingServer
 extends GRTSettingsProvider
 ## Engine interface for global render settings applied through live
 ## RenderingServer calls that have no object property: SSAO / SSIL quality,
