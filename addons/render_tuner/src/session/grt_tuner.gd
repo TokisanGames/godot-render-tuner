@@ -257,9 +257,11 @@ func _build_ui() -> void:
 	# ThemeDB.get_default_theme() exists from 4.2 on (ClassDB-guarded for
 	# safety); the empty-Theme fallback keeps older runtimes parse-safe.
 	if ClassDB.class_has_method("ThemeDB", "get_default_theme"):
-		_default_theme = ThemeDB.get_default_theme()
+		# A copy: the tuner's tweaks must not restyle the game's own controls.
+		_default_theme = ThemeDB.get_default_theme().duplicate()
 	else:
 		_default_theme = Theme.new()
+	_style_tooltips(_default_theme)
 	panel = GRTPanel.new()
 	panel.name = "GRTPanel"
 	panel.theme = _default_theme
@@ -277,6 +279,15 @@ func _build_ui() -> void:
 	_input_shim.camera = camera
 	_input_shim.ui_layer = _ui_layer
 	_ui_layer.add_child(_input_shim, true)
+
+
+## Smaller, tighter tooltip text than the engine default.
+static func _style_tooltips(theme: Theme) -> void:
+	var font := FontVariation.new()
+	font.base_font = theme.default_font if theme.default_font != null else ThemeDB.fallback_font
+	font.spacing_glyph = -1
+	theme.set_font("font", "TooltipLabel", font)
+	theme.set_font_size("font_size", "TooltipLabel", 13)
 
 
 ## Keeps the tuner UI layer's VALUE above every game CanvasLayer in the root
