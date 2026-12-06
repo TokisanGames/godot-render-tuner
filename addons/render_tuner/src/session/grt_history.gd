@@ -7,8 +7,8 @@ extends RefCounted
 ## undo takes back the whole drag.
 
 ## Changes to the same thing closer together than this merge into one entry.
-const MERGE_MS := 1000
-const MAX_ENTRIES := 200
+const MERGE_MS: int = 1000
+const MAX_ENTRIES: int = 200
 
 var _undo: Array[Dictionary] = []
 var _redo: Array[Dictionary] = []

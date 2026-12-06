@@ -22,17 +22,17 @@ extends CompositorEffect
 
 enum ApplyMode { MATERIALS, MULTIPLY }
 
-const CONTEXT := &"cortao"
-const GLOBAL_TEXTURE := &"cortao_texture"
-const MIP_COUNT := 5
+const CONTEXT: StringName = &"cortao"
+const GLOBAL_TEXTURE: StringName = &"cortao_texture"
+const MIP_COUNT: int = 5
 ## Occluder lookup table per ray count: [file, format]. All tables are
 ## 24x24x16 (width x height x occluder radius slices).
-const LOOKUP_TABLES := {
+const LOOKUP_TABLES: Dictionary = {
 	8: ["24x24x16x8_R8_UINT.bin", RenderingDevice.DATA_FORMAT_R8_UINT],
 	16: ["24x24x16x16_R16_UINT.bin", RenderingDevice.DATA_FORMAT_R16_UINT],
 	32: ["24x24x16x32_R32_UINT.bin", RenderingDevice.DATA_FORMAT_R32_UINT],
 }
-const SHADER_NAMES := ["cortao_prepass", "cortao_main", "cortao_filter", "cortao_apply"]
+const SHADER_NAMES: Array[String] = ["cortao_prepass", "cortao_main", "cortao_filter", "cortao_apply"]
 
 # --- Settings (schema-driven via GRTEffects; see apply_setting) -------------
 
@@ -106,7 +106,7 @@ func _init() -> void:
 		_white = load(base.path_join("../../../shared/white.png"))
 	for shader_name: String in SHADER_NAMES:
 		var path: String = base.path_join("shaders").path_join(shader_name + ".glsl")
-		var file := load(path) as RDShaderFile
+		var file: RDShaderFile = load(path) as RDShaderFile
 		if file == null:
 			push_error("CORTAO: failed to load shader %s (import the addon first)" % path)
 			continue
@@ -156,7 +156,7 @@ func _notification(what: int) -> void:
 
 ## Schema for the AO demo UI: type is "float", "bool" or "enum" (with
 ## "options" as the display names, in enum value order).
-const AO_SCHEMA := [
+const AO_SCHEMA: Array[Dictionary] = [
 	{"key": "apply_mode", "label": "Apply Mode", "type": "enum",
 		"options": ["Materials", "Multiply"], "default": ApplyMode.MULTIPLY},
 	{"key": "sample_count", "label": "Sample Count", "type": "enum",
@@ -326,7 +326,7 @@ func _render_callback(callback_type: int, render_data: RenderData) -> void:
 	if intensity <= 0.0:
 		# Keeps this view's materials from reading an earlier view's result.
 		return
-	var buffers := render_data.get_render_scene_buffers() as RenderSceneBuffersRD
+	var buffers: RenderSceneBuffersRD = render_data.get_render_scene_buffers() as RenderSceneBuffersRD
 	var scene_data: RenderSceneData = render_data.get_render_scene_data()
 	if buffers == null or scene_data == null:
 		return

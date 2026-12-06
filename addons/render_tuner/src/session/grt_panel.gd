@@ -89,7 +89,7 @@ const _TYPE_SUFFIX: Dictionary = {
 }
 
 ## Font size of the selector buttons (mode strips and tabs).
-const SELECTOR_FONT_SIZE := 13
+const SELECTOR_FONT_SIZE: int = 13
 
 
 func _ready() -> void:
@@ -526,7 +526,7 @@ func _add_row(parent: Container, label_text: String, control: Control,
 		label.gui_input.connect(func(event: InputEvent) -> void:
 			if event is InputEventMouseButton and event.pressed \
 					and event.button_index == MOUSE_BUTTON_LEFT:
-				var button := control as BaseButton
+				var button: BaseButton = control as BaseButton
 				button.button_pressed = not button.button_pressed
 		)
 	if trailing != null:
@@ -541,7 +541,7 @@ func _add_row(parent: Container, label_text: String, control: Control,
 ## Only for value rows — toggle rows must not get this, or the reset would
 ## undo the toggle on the same click.
 func _make_resettable(row: HBoxContainer, reset: Callable) -> void:
-	var label := row.get_child(0) as RichTextLabel
+	var label: RichTextLabel = row.get_child(0) as RichTextLabel
 	label.mouse_filter = Control.MOUSE_FILTER_STOP
 	label.tooltip_text = "Click to reset to default"
 	label.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
@@ -1168,7 +1168,7 @@ func _build_camera_controls(parent: Container) -> void:
 	fov_slider.value = _camera.fov
 	fov_slider.custom_minimum_size = Vector2(120.0, 16.0)
 	fov_slider.focus_mode = Control.FOCUS_NONE
-	var fly := _camera as GRTFlyCamera
+	var fly: GRTFlyCamera = _camera as GRTFlyCamera
 	if fly != null:
 		_slider_row(parent, "Camera FOV", fov_slider,
 			func(value: float) -> void: fly.adjust_fov(value),

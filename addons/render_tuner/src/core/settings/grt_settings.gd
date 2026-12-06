@@ -379,7 +379,7 @@ func apply_overrides(section: String) -> void:
 func rebind_targets(env: Environment, viewport: Viewport, sun: DirectionalLight3D) -> bool:
 	var rebound: Array[GRTSettingsProvider] = []
 	for pair: Array in [["environment", env], ["viewport", viewport], ["light", sun]]:
-		var provider := catalog.get_provider(pair[0]) as GRTPropertyEnum
+		var provider: GRTPropertyEnum = catalog.get_provider(pair[0]) as GRTPropertyEnum
 		if provider != null and provider.bind(pair[1]):
 			provider.capture_baseline()
 			rebound.append(provider)
@@ -420,7 +420,7 @@ func _replay_overrides(provider: GRTSettingsProvider) -> void:
 func rebind_groups(groups: Dictionary) -> bool:
 	var changed: bool = false
 	for source: String in groups:
-		var provider := catalog.get_provider(source) as GRTGroupProvider
+		var provider: GRTGroupProvider = catalog.get_provider(source) as GRTGroupProvider
 		if provider == null or not provider.bind_all(groups[source]):
 			continue
 		changed = true

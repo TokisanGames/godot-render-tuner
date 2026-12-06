@@ -24,7 +24,7 @@ enum Scope { GLOBAL, THIS_SCENE }
 
 ## Never put the tuner UI below this canvas layer. It is raised above the
 ## highest existing game CanvasLayer so the panel always gets input first.
-const UI_LAYER_MIN := 64
+const UI_LAYER_MIN: int = 64
 
 ## The GRT autoload that owns this session. Set before the node enters the
 ## tree; provides the shared providers and the ini store.

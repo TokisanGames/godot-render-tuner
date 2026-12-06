@@ -18,13 +18,13 @@ extends EditorPlugin
 ## before these entries existed — or one where they were removed manually —
 ## is repaired.
 
-const AUTOLOAD_NAME := "GRT"
+const AUTOLOAD_NAME: String = "GRT"
 ## The leading "*" marks the autoload as an enabled singleton in
 ## project.godot (what the editor's UI writes).
-const AUTOLOAD_VALUE := "*res://addons/render_tuner/src/grt_autoload.gd"
+const AUTOLOAD_VALUE: String = "*res://addons/render_tuner/src/grt_autoload.gd"
 ## Shared 1x1 white default texture for both modules' shader globals.
-const WHITE_TEXTURE := "res://addons/render_tuner/shared/white.png"
-const SHADER_GLOBALS := {
+const WHITE_TEXTURE: String = "res://addons/render_tuner/shared/white.png"
+const SHADER_GLOBALS: Dictionary = {
 	"cortao_texture": "sampler2D",
 	"xe_gtao_texture": "sampler2D",
 }

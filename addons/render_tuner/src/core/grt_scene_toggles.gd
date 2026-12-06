@@ -16,7 +16,7 @@ signal feature_state_changed
 ## re-read the live state without a save-on-change signal.
 signal state_restored
 
-const TOGGLE_KEYS := ["textures_off", "lighting_off", "sky_off"]
+const TOGGLE_KEYS: Array[String] = ["textures_off", "lighting_off", "sky_off"]
 
 var _env: Environment
 var _lights: Array[Light3D] = []
@@ -108,7 +108,7 @@ func set_textures_off(off: bool) -> void:
 	# instances are their own node type with resource-held materials.
 	var tree_root: Node = _level_root.get_tree().root
 	for node: Node in tree_root.find_children("*", "MeshInstance3D", true, false):
-		var mi := node as MeshInstance3D
+		var mi: MeshInstance3D = node as MeshInstance3D
 		if mi == null or not is_instance_valid(mi) or mi.mesh == null:
 			continue
 		if not _textures_saved.has(mi):
@@ -122,7 +122,7 @@ func set_textures_off(off: bool) -> void:
 			else:
 				mi.set_surface_override_material(i, _textures_saved[mi][i])
 	for node: Node in tree_root.find_children("*", "MultiMeshInstance3D", true, false):
-		var mmi := node as MultiMeshInstance3D
+		var mmi: MultiMeshInstance3D = node as MultiMeshInstance3D
 		if mmi == null or not is_instance_valid(mmi) or mmi.multimesh == null:
 			continue
 		_toggle_multimesh(mmi.multimesh, off)

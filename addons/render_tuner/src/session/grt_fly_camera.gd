@@ -15,15 +15,15 @@ signal fov_changed(fov: float)
 @export var min_fov: float = 30.0
 @export var max_fov: float = 110.0
 
-const DEFAULT_FOV := 75.0
+const DEFAULT_FOV: float = 75.0
 
-const KEY_FORWARD := KEY_W
-const KEY_BACK := KEY_S
-const KEY_LEFT := KEY_A
-const KEY_RIGHT := KEY_D
+const KEY_FORWARD: Key = KEY_W
+const KEY_BACK: Key = KEY_S
+const KEY_LEFT: Key = KEY_A
+const KEY_RIGHT: Key = KEY_D
 const KEYS_UP: Array[Key] = [KEY_E]
 const KEYS_DOWN: Array[Key] = [KEY_Q]
-const KEY_FAST := KEY_SHIFT
+const KEY_FAST: Key = KEY_SHIFT
 
 var _yaw: float = 0.0
 var _pitch: float = 0.0

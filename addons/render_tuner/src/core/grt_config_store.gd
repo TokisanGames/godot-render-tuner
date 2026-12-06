@@ -22,9 +22,9 @@ extends RefCounted
 ##
 ## A failed write (e.g. the file is locked) keeps the store dirty, so the
 ## change is retried on the next save instead of being silently dropped.
-const FILE_NAME := "grt_config.ini"
-const GLOBAL_SECTION := "global"
-const SETTINGS_KEY := "settings"
+const FILE_NAME: String = "grt_config.ini"
+const GLOBAL_SECTION: String = "global"
+const SETTINGS_KEY: String = "settings"
 
 var _config := ConfigFile.new()
 var _path: String = ""

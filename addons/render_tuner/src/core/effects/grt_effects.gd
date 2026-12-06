@@ -28,7 +28,7 @@ signal state_restored
 
 ## The built-in families. Modules may add more: see _family_for().
 const BUILTIN_FAMILIES: Array[String] = ["ao", "gi"]
-const MODULES_DIR := "res://addons/render_tuner/src/modules"
+const MODULES_DIR: String = "res://addons/render_tuner/src/modules"
 
 ## Built-in members' environment enable flags: family -> member id -> the
 ## Environment property that turns it on. Activating a member applies the

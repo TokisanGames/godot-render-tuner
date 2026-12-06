@@ -18,17 +18,17 @@ extends CompositorEffect
 enum ApplyMode { MATERIALS, MULTIPLY }
 enum Quality { LOW, MEDIUM, HIGH, ULTRA }
 
-const CONTEXT := &"xe_gtao"
-const DEPTH_MIP_LEVELS := 5
+const CONTEXT: StringName = &"xe_gtao"
+const DEPTH_MIP_LEVELS: int = 5
 ## Slices and steps per slice for each quality level (XeGTAO's presets).
 const QUALITY_PRESETS: Array[Vector2i] = [Vector2i(1, 2), Vector2i(2, 2), Vector2i(3, 3), Vector2i(9, 3)]
-const SHADERS := ["prefilter_depths", "depth_mip", "main", "denoise", "apply"]
-const GLOBAL_TEXTURE := &"xe_gtao_texture"
+const SHADERS: Array[String] = ["prefilter_depths", "depth_mip", "main", "denoise", "apply"]
+const GLOBAL_TEXTURE: StringName = &"xe_gtao_texture"
 
 ## How the occlusion reaches the image; see the class description. Multiply is
 ## the default because it works with any material, StandardMaterial3D
 ## included; Materials only affects shaders that read the published texture.
-@export var apply_mode := ApplyMode.MULTIPLY:
+@export var apply_mode: ApplyMode = ApplyMode.MULTIPLY:
 	set(value):
 		apply_mode = value
 		_configure_callback()
@@ -126,7 +126,7 @@ func _initialize_compute() -> void:
 	_instances += 1
 	var shader_dir: String = get_script().resource_path.get_base_dir().path_join("shaders")
 	for shader_name: String in SHADERS:
-		var file := load(shader_dir.path_join("xe_gtao_%s.glsl" % shader_name)) as RDShaderFile
+		var file: RDShaderFile = load(shader_dir.path_join("xe_gtao_%s.glsl" % shader_name)) as RDShaderFile
 		var spirv: RDShaderSPIRV = file.get_spirv()
 		if not spirv.compile_error_compute.is_empty():
 			push_error("XeGTAO %s: %s" % [shader_name, spirv.compile_error_compute])
@@ -156,7 +156,7 @@ func _render_callback(callback_type: int, render_data: RenderData) -> void:
 	if intensity <= 0.0:
 		# Keeps this view's materials from reading an earlier view's result.
 		return
-	var buffers := render_data.get_render_scene_buffers() as RenderSceneBuffersRD
+	var buffers: RenderSceneBuffersRD = render_data.get_render_scene_buffers() as RenderSceneBuffersRD
 	var scene_data: RenderSceneData = render_data.get_render_scene_data()
 	if buffers == null or scene_data == null:
 		return
@@ -393,7 +393,7 @@ func _push(values: Array) -> PackedByteArray:
 
 ## Schema for the AO demo UI: type is "float", "int", "bool" or "enum"
 ## (with "options" as the display names, in enum value order).
-const AO_SCHEMA := [
+const AO_SCHEMA: Array[Dictionary] = [
 	{"key": "apply_mode", "label": "Apply Mode", "type": "enum",
 		"options": ["Materials", "Multiply"], "default": ApplyMode.MULTIPLY},
 	{"key": "quality", "label": "Quality", "type": "enum",

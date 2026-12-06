@@ -18,7 +18,7 @@ extends Node
 ## user's scene. If the editor plugin has been disabled, this autoload
 ## early-exits: a stale entry in an exported project then does nothing.
 
-const PLUGIN_PATH := "res://addons/render_tuner/plugin.cfg"
+const PLUGIN_PATH: String = "res://addons/render_tuner/plugin.cfg"
 
 ## Plugin version, mirrored from plugin.cfg's `version` — bump both together.
 ## Read-only by design, for hosts that want to show or check it.
@@ -58,11 +58,11 @@ var _applied_frame: int = -1
 var _reapply_scheduled: bool = false
 var _seeded: bool = false
 ## Profiles are saved in ini sections "custom1" ... "custom9", "custom0".
-const PROFILE_PREFIX := "custom"
+const PROFILE_PREFIX: String = "custom"
 ## The scene toggles' own state: everything shown.
 const SCENE_DEFAULTS: Dictionary = {"textures_off": false, "lighting_off": false, "sky_off": false}
 ## Optional integration specs for other plugins; see _discover_integrations().
-const INTEGRATIONS_DIR := "res://addons/render_tuner/src/integrations"
+const INTEGRATIONS_DIR: String = "res://addons/render_tuner/src/integrations"
 var _retarget_scheduled: bool = false
 var _retarget_pending: Array[GRTIntegrationProvider] = []
 
@@ -218,7 +218,7 @@ func _run_reapply() -> void:
 func _input(event: InputEvent) -> void:
 	if store == null or not (event is InputEventKey):
 		return
-	var key := event as InputEventKey
+	var key: InputEventKey = event as InputEventKey
 	if not key.pressed or key.echo:
 		return
 	# While a rebind capture is active the session's shim owns the keys.
@@ -530,7 +530,7 @@ func scene_section(current: Node = null) -> String:
 func register_integration(spec: Dictionary) -> bool:
 	if index == null:
 		return false
-	var provider := GRTIntegrationProvider.from_spec(spec)
+	var provider: GRTIntegrationProvider = GRTIntegrationProvider.from_spec(spec)
 	if provider == null or (settings != null
 			and settings.catalog.get_provider(provider.section) != null):
 		return false

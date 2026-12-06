@@ -5,7 +5,7 @@ extends Label
 ## Godot has allocated. Shown on one line under the panel's title while the
 ## panel is open (dock()), or on its own in the top right corner (float_corner()).
 
-const MARKER_NAME := "grt_frame"
+const MARKER_NAME: String = "grt_frame"
 
 var _effects: GRTEffects
 var _camera: GRTFlyCamera

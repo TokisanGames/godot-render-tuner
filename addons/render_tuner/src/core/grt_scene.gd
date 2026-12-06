@@ -144,7 +144,7 @@ func find_game_viewport(tree_root: Window) -> Viewport:
 		if not vp.is_inside_tree() or vp.disable_3d \
 				or vp.render_target_update_mode == SubViewport.UPDATE_DISABLED:
 			continue
-		var container := vp.get_parent() as SubViewportContainer
+		var container: SubViewportContainer = vp.get_parent() as SubViewportContainer
 		if container != null and not container.is_visible_in_tree():
 			continue
 		var has_cam: bool = vp.get_camera_3d() != null

@@ -24,7 +24,7 @@ var camera: GRTFlyCamera
 var ui_layer: CanvasLayer
 
 ## Wheel scroll distance, matching Godot's default for a control.
-const WHEEL_STEP := 64.0
+const WHEEL_STEP: float = 64.0
 
 
 func _ready() -> void:
@@ -76,7 +76,7 @@ func _tuner_control_at(pos: Vector2) -> Control:
 		return null
 	var best: Control = null
 	for node: Node in ui_layer.find_children("*", "Control", true, false):
-		var c := node as Control
+		var c: Control = node as Control
 		if c == null or not c.is_visible_in_tree() \
 				or c.mouse_filter == Control.MOUSE_FILTER_IGNORE:
 			continue
