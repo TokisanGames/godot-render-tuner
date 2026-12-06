@@ -73,7 +73,7 @@ static func spec() -> Dictionary:
 				"labels": {"tonemap_exposure": "Exposure (Sky3D)"},
 			},
 			{
-				"section": {"id": "exposure"},
+				"section": {"id": "camera"}, "scope": "exposure",
 				"keys": ["camera_exposure", "auto_exposure",
 					"auto_exposure_scale", "auto_exposure_min", "auto_exposure_max",
 					"auto_exposure_speed"],

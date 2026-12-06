@@ -125,24 +125,27 @@ func _valid_targets() -> Array[Object]:
 	return out
 
 
-## Exposure and auto exposure on the camera attributes the game renders with.
-## Depth of field is left out: its focus distances belong to the game's camera
-## rig, and the session's fly camera never shows it.
+## The camera attributes the game renders with, in the Camera section:
+## exposure / auto exposure, and depth of field. The fly camera's copy starts
+## with depth of field off (a game's focus rig would blur the free view); the
+## DoF switches here turn it on in both, and clearing them turns it off in the
+## copy again.
 static func for_camera_attributes() -> GRTGroupProvider:
 	var provider := GRTGroupProvider.new()
 	provider.section = "camera"
 	provider.title = "Camera attributes"
 	provider.schema_class = "CameraAttributesPractical"
 	provider.per_object_baseline = false
+	provider.mirror_restore = {"dof_blur_far_enabled": false, "dof_blur_near_enabled": false}
 	provider._specs = [
 		{
-			"section": {"id": "exposure"},
+			"section": {"id": "camera"}, "scope": "exposure", "scope_title": "Exposure",
 			"keys": ["exposure_multiplier"], "gate_exempt": true,
 			"labels": {"exposure_multiplier": "Exposure Multiplier"},
 			"overrides": {"exposure_multiplier": {"min": 0.0, "max": 8.0, "step": 0.01}},
 		},
 		{
-			"section": {"id": "exposure"},
+			"section": {"id": "camera"}, "scope": "exposure",
 			"keys": ["auto_exposure_enabled", "auto_exposure_scale", "auto_exposure_speed",
 				"auto_exposure_min_sensitivity", "auto_exposure_max_sensitivity"],
 			"gate_key": "auto_exposure_enabled",
@@ -153,6 +156,26 @@ static func for_camera_attributes() -> GRTGroupProvider:
 			"overrides": {
 				"auto_exposure_min_sensitivity": {"min": 0.0, "max": 3200.0, "step": 1.0},
 				"auto_exposure_max_sensitivity": {"min": 0.0, "max": 3200.0, "step": 1.0},
+			},
+		},
+		{
+			"section": {"id": "camera"}, "scope": "dof", "scope_title": "Depth of field",
+			"keys": ["dof_blur_far_enabled", "dof_blur_far_distance",
+				"dof_blur_far_transition", "dof_blur_near_enabled",
+				"dof_blur_near_distance", "dof_blur_near_transition", "dof_blur_amount"],
+			"labels": {"dof_blur_far_enabled": "Far Blur",
+				"dof_blur_far_distance": "Far Distance (m)",
+				"dof_blur_far_transition": "Far Transition (m)",
+				"dof_blur_near_enabled": "Near Blur",
+				"dof_blur_near_distance": "Near Distance (m)",
+				"dof_blur_near_transition": "Near Transition (m)",
+				"dof_blur_amount": "Amount"},
+			"overrides": {
+				"dof_blur_far_distance": {"min": 0.1, "max": 500.0, "step": 0.1},
+				"dof_blur_far_transition": {"min": 0.0, "max": 100.0, "step": 0.1},
+				"dof_blur_near_distance": {"min": 0.0, "max": 50.0, "step": 0.05},
+				"dof_blur_near_transition": {"min": 0.0, "max": 20.0, "step": 0.05},
+				"dof_blur_amount": {"min": 0.0, "max": 1.0, "step": 0.01},
 			},
 		},
 	]

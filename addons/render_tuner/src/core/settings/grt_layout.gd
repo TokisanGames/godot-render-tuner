@@ -13,8 +13,9 @@ extends RefCounted
 ## The display sections in rendering-pipeline order, top to bottom: id ->
 ## name and priority. Render resolution first, then the scene content (detail,
 ## lights, shadows, sky), then the lighting built on it (ambient, GI, probes),
-## the screen-space passes (GI, AO, reflections), effects (fog, depth of
-## field, glow), the final color (exposure, tonemap, adjustments) and last
+## the screen-space passes (GI, AO, reflections), effects (fog, the camera's
+## depth of field and exposure, glow), the final color (tonemap, adjustments)
+## and last
 ## anti-aliasing, which works on the finished image. Interfaces route rows
 ## into these ids; a section an interface declares that is not listed here
 ## keeps the interface's own name and priority. "requires" names the settings
@@ -35,9 +36,8 @@ const SECTIONS: Dictionary = {
 	"ssr": {"name": "Screen-space reflections", "priority": 10},
 	"fog": {"name": "Fog", "priority": 11},
 	"volumetric_fog": {"name": "Volumetric fog", "priority": 12},
-	"dof": {"name": "Depth of field", "priority": 13},
+	"camera": {"name": "Camera", "priority": 13},
 	"glow": {"name": "Glow", "priority": 14},
-	"exposure": {"name": "Exposure", "priority": 15},
 	"tonemap": {"name": "Tonemap", "priority": 16},
 	"adjust": {"name": "Color adjustments", "priority": 17},
 	"aa": {"name": "Anti-aliasing", "priority": 18},
@@ -54,8 +54,6 @@ const HIDDEN: Array = [
 	"light/shadow_reverse_cull_face",
 	"light/shadow_transmittance_bias",
 	"environment/glow_map_strength",
-	# Only used with physical light units.
-	"camera/exposure_sensitivity",
 ]
 
 ## Label overrides: "source/key" -> label.

@@ -99,11 +99,11 @@ const ENTRIES: Array[Dictionary] = [
 	{"key": "ssr_half_size", "path": "rendering/environment/screen_space_reflection/half_size",
 		"group": "ssr_half_size", "section": "ssr", "label": "Half Size"},
 	{"key": "dof_bokeh_shape", "path": "rendering/camera/depth_of_field/depth_of_field_bokeh_shape",
-		"group": "dof_shape", "section": "dof", "label": "Bokeh Shape"},
+		"group": "dof_shape", "section": "camera", "scope": "dof", "label": "Bokeh Shape"},
 	{"key": "dof_bokeh_quality", "path": "rendering/camera/depth_of_field/depth_of_field_bokeh_quality",
-		"group": "dof_quality", "section": "dof", "label": "Bokeh Quality"},
+		"group": "dof_quality", "section": "camera", "scope": "dof", "label": "Bokeh Quality"},
 	{"key": "dof_use_jitter", "path": "rendering/camera/depth_of_field/depth_of_field_use_jitter",
-		"group": "dof_quality", "section": "dof", "label": "Jitter"},
+		"group": "dof_quality", "section": "camera", "scope": "dof", "label": "Jitter"},
 ]
 
 ## Sections whose RS rows sit outside the gated block another interface's

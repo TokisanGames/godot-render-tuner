@@ -126,7 +126,8 @@ func sync_from_host(host: Camera3D) -> bool:
 ## tuner's view. Give the camera a copy of the host attributes — the host
 ## camera's own (`override`) if it has them, else the world's — with both DOF
 ## directions forced off, keeping exposure/auto-exposure. Re-synced when the
-## host swaps them. Returns true when anything changed.
+## host swaps them. The Camera section's DoF switches turn it on in this
+## copy when the operator wants to see it. Returns true when anything changed.
 func sync_inherited_attributes(override: CameraAttributes = null) -> bool:
 	var source: CameraAttributes = override if override != null \
 			else _world_attributes()

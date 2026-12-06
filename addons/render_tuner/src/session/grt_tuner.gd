@@ -12,8 +12,9 @@ extends Node
 ## restores the pre-open pause state and mouse mode, and hands the effects and
 ## scene toggles back to the game's current camera.
 ##
-## The fly camera never shows the host's depth of field (it carries its own
-## copy of the camera attributes with both DOF directions forced off), and the
+## The fly camera does not show the host's depth of field (it carries its own
+## copy of the camera attributes with both DOF directions forced off, until
+## the operator turns DoF on in the Camera section), and the
 ## panel/HUD use Godot's built-in default theme so a host project theme cannot
 ## restyle them. Hotkeys are raw physical keycodes — the host InputMap is
 ## neither used nor modified, and quitting the game stays the host's job.
