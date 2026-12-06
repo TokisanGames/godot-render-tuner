@@ -100,20 +100,29 @@ func _ready() -> void:
 	margin.add_theme_constant_override("margin_bottom", 10)
 	add_child(margin, true)
 
-	var scroll: ScrollContainer = named(ScrollContainer.new(), "Panel")
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	margin.add_child(scroll, true)
-
-	_box = named(VBoxContainer.new(), "Panel")
-	_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_box.add_theme_constant_override("separation", 6)
-	scroll.add_child(_box, true)
+	# The title bar sits above the scroll view, so it never scrolls away.
+	var frame: VBoxContainer = named(VBoxContainer.new(), "Panel Frame")
+	frame.add_theme_constant_override("separation", 6)
+	margin.add_child(frame, true)
 
 	# Title row: branding + close button (the button only works once
 	# setup_tuner() hands the panel its session).
 	_title_row = named(HBoxContainer.new(), "Title")
 	_title_row.add_theme_constant_override("separation", 8)
-	_box.add_child(_title_row, true)
+	frame.add_child(_title_row, true)
+	var title_rule: HSeparator = named(HSeparator.new(), "Title")
+	title_rule.modulate = Color(1.0, 1.0, 1.0, 0.35)
+	frame.add_child(title_rule, true)
+
+	var scroll: ScrollContainer = named(ScrollContainer.new(), "Panel")
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	frame.add_child(scroll, true)
+
+	_box = named(VBoxContainer.new(), "Panel")
+	_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_box.add_theme_constant_override("separation", 6)
+	scroll.add_child(_box, true)
 	_title_label = named(RichTextLabel.new(), "Title")
 	_title_label.bbcode_enabled = true
 	_title_label.text = "[b]Godot Render Tuner[/b]"
@@ -290,11 +299,12 @@ func set_hotkey_capturing(on: bool) -> void:
 	_hotkey_button.text = "Press a key… (Esc cancels)" if on else label
 
 
-## Inserts an arbitrary control right under the title (public hook for host
-## integrations; the tuner builds its own sections directly).
+## Inserts an arbitrary control at the top of the scrolling content, under
+## the fixed title bar (public hook for host integrations; the tuner builds
+## its own sections directly).
 func add_extra_control(control: Control) -> void:
 	_box.add_child(control, true)
-	_box.move_child(control, 1)  # below the title, above all sections
+	_box.move_child(control, 0)  # above all sections
 
 
 ## Adds a collapsible accordion section: "<Title>SectionVBox" holding a flat
