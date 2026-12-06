@@ -281,6 +281,7 @@ func _build_ui() -> void:
 		_default_theme = Theme.new()
 	_style_tooltips(_default_theme)
 	_style_popups(_default_theme)
+	_style_toggles(_default_theme)
 	panel = GRTPanel.new()
 	panel.name = "GRTPanel"
 	panel.theme = _default_theme
@@ -397,6 +398,53 @@ static func _style_popups(theme: Theme) -> void:
 	theme.set_stylebox("panel", "AcceptDialog", body)
 	theme.set_constant("buttons_separation", "AcceptDialog", 12)
 	theme.set_constant("buttons_min_width", "AcceptDialog", 90)
+
+
+## Off switches, empty checkboxes and slider tracks that stand out from the
+## dark panel (the default theme draws them almost in the panel's color).
+static func _style_toggles(theme: Theme) -> void:
+	var switch_off: Texture2D = theme.get_icon("unchecked", "CheckButton")
+	if switch_off != null:
+		var size: Vector2i = Vector2i(switch_off.get_size())
+		var image: Image = Image.create(size.x, size.y, false, Image.FORMAT_RGBA8)
+		var half: Vector2 = Vector2(size) * 0.5
+		var knob_radius: float = half.y - 3.0
+		var knob: Vector2 = Vector2(half.y, half.y)
+		for y: int in size.y:
+			for x: int in size.x:
+				var p: Vector2 = Vector2(x, y) + Vector2(0.5, 0.5)
+				var track: float = _rounded_rect_distance(p, half, half - Vector2(1.0, 1.0), half.y - 1.0)
+				var color: Color = Color(1.0, 1.0, 1.0, 0.22 * clampf(0.5 - track, 0.0, 1.0))
+				var dot: float = clampf(0.5 - (p.distance_to(knob) - knob_radius), 0.0, 1.0)
+				color = color.blend(Color(1.0, 1.0, 1.0, 0.9 * dot))
+				image.set_pixel(x, y, color)
+		theme.set_icon("unchecked", "CheckButton", ImageTexture.create_from_image(image))
+	var box_off: Texture2D = theme.get_icon("unchecked", "CheckBox")
+	if box_off != null:
+		var size: Vector2i = Vector2i(box_off.get_size())
+		var image: Image = Image.create(size.x, size.y, false, Image.FORMAT_RGBA8)
+		var half: Vector2 = Vector2(size) * 0.5
+		for y: int in size.y:
+			for x: int in size.x:
+				var p: Vector2 = Vector2(x, y) + Vector2(0.5, 0.5)
+				var d: float = _rounded_rect_distance(p, half, half - Vector2(2.5, 2.5), 3.0)
+				var fill: float = clampf(0.5 - d, 0.0, 1.0)
+				var edge: float = clampf(0.75 - absf(d + 0.75), 0.0, 1.0)
+				var color: Color = Color(1.0, 1.0, 1.0, 0.08 * fill)
+				color = color.blend(Color(1.0, 1.0, 1.0, 0.6 * edge))
+				image.set_pixel(x, y, color)
+		theme.set_icon("unchecked", "CheckBox", ImageTexture.create_from_image(image))
+	var track: StyleBox = theme.get_stylebox("slider", "HSlider")
+	if track is StyleBoxFlat:
+		var lighter: StyleBoxFlat = track.duplicate()
+		lighter.bg_color = Color(1.0, 1.0, 1.0, 0.16)
+		theme.set_stylebox("slider", "HSlider", lighter)
+
+
+## Signed distance from `p` to a rounded rectangle (negative inside).
+static func _rounded_rect_distance(p: Vector2, center: Vector2, half: Vector2, radius: float) -> float:
+	var q: Vector2 = (p - center).abs() - half + Vector2(radius, radius)
+	return q.max(Vector2.ZERO).length() + minf(maxf(q.x, q.y), 0.0) - radius
 
 
 static func _box_style(color: Color, radius: int, border: Color = Color.TRANSPARENT) -> StyleBoxFlat:

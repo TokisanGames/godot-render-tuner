@@ -361,7 +361,7 @@ func _build_session_bar() -> void:
 				_tuner.scope = i)
 		scope_row.add_child(button, true)
 	_session_bar.add_child(scope_strip, true)
-	var scope_save: CheckBox = named(CheckBox.new(), "Scope Autosave")
+	var scope_save: CheckButton = named(CheckButton.new(), "Scope Autosave")
 	scope_save.focus_mode = Control.FOCUS_NONE
 	scope_save.button_pressed = _tuner.persist
 	scope_save.tooltip_text = "Autosave: changes are written to the Global or " \
@@ -397,7 +397,7 @@ func _build_session_bar() -> void:
 		row.add_child(button, true)
 		_profile_buttons[slot] = button
 	_session_bar.add_child(strip, true)
-	var profile_save: CheckBox = named(CheckBox.new(), "Profile Autosave")
+	var profile_save: CheckButton = named(CheckButton.new(), "Profile Autosave")
 	profile_save.focus_mode = Control.FOCUS_NONE
 	profile_save.button_pressed = _tuner.profile_autosave()
 	profile_save.tooltip_text = "Autosave to profile: changes are also written " \
