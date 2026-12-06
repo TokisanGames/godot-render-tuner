@@ -53,11 +53,9 @@ var _row_refreshers: Array[Dictionary] = []
 ## While building a persistent section its rows register refreshers; family
 ## and scope row groups are rebuilt wholesale instead.
 var _persistent_rows: bool = false
-## Every rendered setting row: {source, key, label: Label}. Drives the italic
-## "not at its default" label.
+## Every rendered setting row: {source, key, label: RichTextLabel}. Drives the
+## italic "not at its default" label.
 var _row_states: Array[Dictionary] = []
-## The theme font slanted, shared by every italic label (built on first use).
-var _italic_font: FontVariation
 
 ## Modules referenced by the note when their directory is not installed.
 const KNOWN_MODULES: Array[String] = ["xegtao", "cortao"]
@@ -287,14 +285,20 @@ func _add_separator() -> HSeparator:
 func _add_row(parent: Container, label_text: String, control: Control, trailing: Control = null) -> HBoxContainer:
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 8)
-	var label := Label.new()
-	label.text = label_text
-	label.add_theme_font_size_override("font_size", 12)
+	# A RichTextLabel so the row can switch to italics (BBCode [i]) while its
+	# value is off its default; it wraps long labels at its minimum width.
+	var label := RichTextLabel.new()
+	label.bbcode_enabled = true
+	label.fit_content = true
+	label.scroll_active = false
+	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	label.add_theme_font_size_override("normal_font_size", 12)
+	label.add_theme_font_size_override("italics_font_size", 12)
 	label.custom_minimum_size = Vector2(140.0, 0.0)
-	# Wrap instead of overflowing the panel on long labels (the min width is
-	# clamped to the container when autowrap is on, see Label::get_minimum_size).
 	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	label.set_meta("plain_text", label_text)
+	_set_label_italic(label, false)
 	row.add_child(label, true)
 	control.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	control.size_flags_vertical = Control.SIZE_SHRINK_CENTER
@@ -321,7 +325,7 @@ func _add_row(parent: Container, label_text: String, control: Control, trailing:
 ## Only for value rows — toggle rows must not get this, or the reset would
 ## undo the toggle on the same click.
 func _make_resettable(row: HBoxContainer, reset: Callable) -> void:
-	var label := row.get_child(0) as Label
+	var label := row.get_child(0) as RichTextLabel
 	label.mouse_filter = Control.MOUSE_FILTER_STOP
 	label.tooltip_text = "Click to reset to default"
 	label.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
@@ -599,7 +603,7 @@ func _refresh_rows() -> void:
 ## Registers a setting row for the italic "not at its default" label.
 func _track_setting_row(row_box: HBoxContainer, source: String, key: String) -> void:
 	var state: Dictionary = {"source": source, "key": key,
-		"label": row_box.get_child(0) as Label}
+		"label": row_box.get_child(0) as RichTextLabel}
 	_row_states.append(state)
 	_update_row_state(state)
 
@@ -614,20 +618,16 @@ func _update_row_states() -> void:
 ## The label turns italic while the value differs from the default a label
 ## click restores, and upright again once it matches.
 func _update_row_state(state: Dictionary) -> void:
-	var label: Label = state["label"]
-	if _settings.is_modified(state["source"], state["key"]):
-		label.add_theme_font_override("font", _get_italic_font())
-	else:
-		label.remove_theme_font_override("font")
+	_set_label_italic(state["label"], _settings.is_modified(state["source"], state["key"]))
 
 
-func _get_italic_font() -> FontVariation:
-	if _italic_font == null:
-		_italic_font = FontVariation.new()
-		_italic_font.base_font = get_theme_default_font()
-		_italic_font.variation_transform = Transform2D(Vector2(1.0, 0.0),
-				Vector2(0.2, 1.0), Vector2.ZERO)
-	return _italic_font
+## Sets a row label's BBCode from its plain text, in italics or not.
+static func _set_label_italic(label: RichTextLabel, italic: bool) -> void:
+	var plain: String = label.get_meta("plain_text", "")
+	var escaped: String = plain.replace("[", "[lb]")
+	var text: String = "[i]%s[/i]" % escaped if italic else escaped
+	if label.text != text:
+		label.text = text
 
 
 ## Updates a slider's value readout (also called by row refreshers, which
