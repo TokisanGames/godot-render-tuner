@@ -277,6 +277,24 @@ func _build_clear_all() -> void:
 	_clear_all_dialog.title = "Clear All GRT Settings"
 	_clear_all_dialog.ok_button_text = "Clear"
 	_clear_all_dialog.theme = theme
+	# Let the theme's dark rounded frame show instead of the window's own
+	# grey clear color.
+	_clear_all_dialog.transparent_bg = true
+	_clear_all_dialog.get_label().add_theme_font_size_override("font_size", 13)
+	# The main action in the accent; neither button shows a focus outline.
+	var ok: Button = _clear_all_dialog.get_ok_button()
+	var cancel: Button = _clear_all_dialog.get_cancel_button()
+	for button: Button in [ok, cancel]:
+		button.add_theme_font_size_override("font_size", 13)
+		button.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+	var accent: StyleBoxFlat = _pill(GRTTuner.ACCENT)
+	accent.content_margin_top = 4.0
+	accent.content_margin_bottom = 4.0
+	ok.add_theme_stylebox_override("normal", accent)
+	var accent_hover: StyleBoxFlat = accent.duplicate()
+	accent_hover.bg_color = GRTTuner.ACCENT.lightened(0.15)
+	ok.add_theme_stylebox_override("hover", accent_hover)
+	ok.add_theme_stylebox_override("pressed", accent_hover)
 	_clear_all_dialog.confirmed.connect(func() -> void:
 		if _tuner != null:
 			_tuner.clear_all_settings())

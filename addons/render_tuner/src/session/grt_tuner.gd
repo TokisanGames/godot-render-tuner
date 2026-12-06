@@ -262,6 +262,7 @@ func _build_ui() -> void:
 	else:
 		_default_theme = Theme.new()
 	_style_tooltips(_default_theme)
+	_style_popups(_default_theme)
 	panel = GRTPanel.new()
 	panel.name = "GRTPanel"
 	panel.theme = _default_theme
@@ -288,6 +289,75 @@ static func _style_tooltips(theme: Theme) -> void:
 	font.spacing_glyph = -1
 	theme.set_font("font", "TooltipLabel", font)
 	theme.set_font_size("font_size", "TooltipLabel", 13)
+
+
+## The tuner's accent (the active mode, the dialog's main button, the
+## highlighted dropdown item).
+const ACCENT := Color(0.26, 0.48, 0.85, 0.9)
+
+
+## Dark rounded dropdowns, dropdown menus and dialogs with smaller text, in
+## the same look as the panel's mode strips.
+static func _style_popups(theme: Theme) -> void:
+	# Dropdown buttons.
+	var field: StyleBoxFlat = _box_style(Color(0.0, 0.0, 0.0, 0.35), 4, Color(1.0, 1.0, 1.0, 0.18))
+	field.content_margin_left = 8.0
+	field.content_margin_right = 6.0
+	field.content_margin_top = 2.0
+	field.content_margin_bottom = 2.0
+	var field_hover: StyleBoxFlat = field.duplicate()
+	field_hover.bg_color = Color(1.0, 1.0, 1.0, 0.08)
+	for state: String in ["normal", "disabled"]:
+		theme.set_stylebox(state, "OptionButton", field)
+	for state: String in ["hover", "pressed", "hover_pressed"]:
+		theme.set_stylebox(state, "OptionButton", field_hover)
+	theme.set_stylebox("focus", "OptionButton", StyleBoxEmpty.new())
+	# Their menus: a dark rounded list, the hovered item in the accent, no
+	# radio circles on the unselected items.
+	var menu: StyleBoxFlat = _box_style(Color(0.1, 0.11, 0.14, 0.98), 6, Color(1.0, 1.0, 1.0, 0.18))
+	menu.set_content_margin_all(4.0)
+	theme.set_stylebox("panel", "PopupMenu", menu)
+	theme.set_stylebox("hover", "PopupMenu", _box_style(ACCENT, 4))
+	theme.set_font_size("font_size", "PopupMenu", 13)
+	theme.set_color("font_hover_color", "PopupMenu", Color.WHITE)
+	theme.set_constant("v_separation", "PopupMenu", 6)
+	var checked: Texture2D = theme.get_icon("radio_checked", "PopupMenu")
+	if checked != null:
+		var blank := Image.create(checked.get_width(), checked.get_height(), false, Image.FORMAT_RGBA8)
+		theme.set_icon("radio_unchecked", "PopupMenu", ImageTexture.create_from_image(blank))
+	# Dialogs: the same dark rounded panel, a quieter title, smaller text.
+	var frame: StyleBox = theme.get_stylebox("embedded_border", "Window")
+	if frame is StyleBoxFlat:
+		var border: StyleBoxFlat = frame.duplicate()
+		border.bg_color = Color(0.1, 0.11, 0.14, 0.98)
+		border.border_color = Color(1.0, 1.0, 1.0, 0.18)
+		border.set_border_width_all(1)
+		border.set_corner_radius_all(8)
+		border.shadow_color = Color(0.0, 0.0, 0.0, 0.45)
+		border.shadow_size = 10
+		theme.set_stylebox("embedded_border", "Window", border)
+		theme.set_stylebox("embedded_unfocused_border", "Window", border)
+	theme.set_font_size("title_font_size", "Window", 14)
+	theme.set_color("title_color", "Window", Color(1.0, 1.0, 1.0, 0.85))
+	var body := StyleBoxFlat.new()
+	body.bg_color = Color(0.1, 0.11, 0.14, 0.0)
+	body.content_margin_left = 16.0
+	body.content_margin_right = 16.0
+	body.content_margin_top = 10.0
+	body.content_margin_bottom = 12.0
+	theme.set_stylebox("panel", "AcceptDialog", body)
+	theme.set_constant("buttons_separation", "AcceptDialog", 12)
+	theme.set_constant("buttons_min_width", "AcceptDialog", 90)
+
+
+static func _box_style(color: Color, radius: int, border: Color = Color.TRANSPARENT) -> StyleBoxFlat:
+	var style := StyleBoxFlat.new()
+	style.bg_color = color
+	style.set_corner_radius_all(radius)
+	if border.a > 0.0:
+		style.border_color = border
+		style.set_border_width_all(1)
+	return style
 
 
 ## Keeps the tuner UI layer's VALUE above every game CanvasLayer in the root
