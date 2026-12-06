@@ -257,7 +257,7 @@ func setup_tuner(tuner: GRTTuner) -> void:
 	# Keyboard commands, at the bottom of the panel.
 	var keys: Label = named(Label.new(), "KeyCommands")
 	keys.text = ("(%s) close · (F9) panel · (F12) HUD · (R)eset pose · "
-			+ "(Tab) cycle effects · Esc mouse") % _prefs.hotkey_label()
+			+ "(Tab) cycle effects · Ctrl+Z undo · Ctrl+Shift+Z redo · Esc mouse") % _prefs.hotkey_label()
 	keys.add_theme_font_size_override("font_size", 11)
 	keys.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	keys.modulate = Color(1.0, 1.0, 1.0, 0.65)
@@ -745,6 +745,17 @@ func _register_refresher(widget: Control, refresh: Callable) -> void:
 	_row_refreshers = _row_refreshers.filter(func(entry: Dictionary) -> bool:
 		return is_instance_valid(entry["widget"]))
 	_row_refreshers.append({"widget": widget, "refresh": refresh})
+
+
+## Shows the current values everywhere after a change the widgets did not
+## make (undo / redo): persistent rows refresh, tab and mode rows rebuild.
+func refresh_values() -> void:
+	_refresh_rows()
+	for section_id: String in _scoped_rows:
+		_rebuild_scope_rows(section_id)
+	for section_id: String in _family_sections:
+		_rebuild_family_rows(_family_sections[section_id])
+	_update_row_states()
 
 
 ## Re-reads every persistent row's value from its getter into the widget.

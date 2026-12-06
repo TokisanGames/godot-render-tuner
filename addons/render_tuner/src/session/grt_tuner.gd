@@ -72,6 +72,13 @@ var _closing: bool = false
 ## True while Clear All runs: its resets and re-applies must not be saved
 ## back into the section that was just cleared.
 var _clearing: bool = false
+## Undo / redo of the operator's changes this session (Ctrl+Z, Ctrl+Shift+Z).
+var history := GRTHistory.new()
+## True while an undo or redo writes, so the write is not recorded again.
+var _applying_history: bool = false
+## The effect selection as last seen, so a selection change knows what it
+## replaced.
+var _effect_selection: Dictionary = {}
 
 
 func _ready() -> void:
@@ -107,6 +114,9 @@ func _ready() -> void:
 	effects.selection_changed.connect(_queue_save)
 	toggles.feature_state_changed.connect(_queue_save)
 	autoload.settings.settings_changed.connect(_queue_save)
+	autoload.settings.value_changed.connect(_on_value_changed)
+	_effect_selection = effects.serialize()
+	effects.selection_changed.connect(_on_selection_changed)
 
 	# Re-check the layer priority and state once the tree settles.
 	_reconcile.call_deferred()
@@ -415,7 +425,16 @@ func _build_scope_selector() -> HBoxContainer:
 ## Raw-key hotkeys, shared by the root input shim (which runs before the
 ## game's UI) and the fallback _unhandled_input. Returns true when consumed.
 func handle_key(event: InputEvent) -> bool:
-	if not (event is InputEventKey) or not event.pressed or event.echo:
+	if not (event is InputEventKey) or not event.pressed:
+		return false
+	# Undo / redo repeat while held; nothing else does.
+	if event.physical_keycode == KEY_Z and (event.ctrl_pressed or event.meta_pressed):
+		if event.shift_pressed:
+			redo()
+		else:
+			undo()
+		return true
+	if event.echo:
 		return false
 	match event.physical_keycode:
 		KEY_F11:
@@ -521,6 +540,49 @@ func _toggle_fullscreen() -> void:
 		win.mode = Window.MODE_FULLSCREEN
 
 
+## Records an operator change for undo (not undo/redo's own writes, nor
+## Clear All's resets).
+func _on_value_changed(section: String, key: String, old: Variant, new: Variant) -> void:
+	if _applying_history or _clearing or old == null or old == new:
+		return
+	history.record({"kind": "setting", "section": section, "key": key,
+		"old": old, "new": new})
+
+
+func _on_selection_changed(family: String) -> void:
+	var now: Dictionary = effects.serialize()
+	var old: Variant = _effect_selection.get(family)
+	_effect_selection = now
+	if _applying_history or _clearing or old == null or old == now.get(family):
+		return
+	history.record({"kind": "effect", "family": family, "old": old, "new": now[family]})
+
+
+## Takes back the last change (Ctrl+Z).
+func undo() -> void:
+	var entry: Dictionary = history.undo()
+	if not entry.is_empty():
+		_apply_history(entry, entry["old"])
+
+
+## Re-applies the last undone change (Ctrl+Shift+Z).
+func redo() -> void:
+	var entry: Dictionary = history.redo()
+	if not entry.is_empty():
+		_apply_history(entry, entry["new"])
+
+
+func _apply_history(entry: Dictionary, value: Variant) -> void:
+	_applying_history = true
+	if entry["kind"] == "effect":
+		effects.set_effect(entry["family"], value)
+	else:
+		autoload.settings.set_value(entry["section"], entry["key"], value)
+	_applying_history = false
+	if panel != null:
+		panel.refresh_values()
+
+
 ## Batches a burst of setting changes into one ini write per frame. (Default
 ## arg so it can hang on signals with and without a parameter — the effects'
 ## selection_changed passes the family string, others pass nothing.)
@@ -565,3 +627,6 @@ func clear_all_settings() -> void:
 	_clearing = true
 	autoload.clear_saved(scope_section(), persist)
 	_clearing = false
+	# Clear All is confirmed and not undoable: start a fresh history.
+	history.clear()
+	_effect_selection = effects.serialize()

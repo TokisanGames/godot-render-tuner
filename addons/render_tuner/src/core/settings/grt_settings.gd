@@ -22,6 +22,10 @@ extends RefCounted
 signal settings_changed
 ## Emitted once after restore() applied a saved config, so UI can re-read.
 signal state_restored
+## One operator change to one key (set, reset or clear), with the effective
+## value before and after: what the session's undo history records. Not
+## emitted while restoring.
+signal value_changed(section: String, key: String, old: Variant, new: Variant)
 
 var catalog: GRTSettingsCatalog
 
@@ -139,6 +143,7 @@ func set_value(section: String, key: String, value: Variant) -> void:
 	var provider: GRTSettingsProvider = catalog.get_provider(section)
 	if provider == null or not provider.has_key(key):
 		return
+	var old: Variant = get_value(section, key)
 	provider.set_live(key, value)
 	if value == null or value == provider.get_baseline(key):
 		# Back at the section's original state: drop the override.
@@ -148,6 +153,7 @@ func set_value(section: String, key: String, value: Variant) -> void:
 			_overrides[section] = {}
 		_overrides[section][key] = value
 	if not _restoring:
+		value_changed.emit(section, key, old, get_value(section, key))
 		settings_changed.emit()
 
 
@@ -164,9 +170,11 @@ func reset(section: String, key: String) -> void:
 		value = provider.get_baseline(key)
 	if value == null:
 		return
+	var old: Variant = get_value(section, key)
 	_overrides.get(section, {}).erase(key)
 	provider.set_live(key, value)
 	if not _restoring:
+		value_changed.emit(section, key, old, get_value(section, key))
 		settings_changed.emit()
 
 
@@ -180,10 +188,12 @@ func clear(section: String, key: String) -> void:
 	var value: Variant = provider.get_baseline(key)
 	if value == null:
 		value = provider.get_default(key)
+	var old: Variant = get_value(section, key)
 	_overrides.get(section, {}).erase(key)
 	if value != null:
 		provider.set_live(key, value)
 	if not _restoring:
+		value_changed.emit(section, key, old, get_value(section, key))
 		settings_changed.emit()
 
 
