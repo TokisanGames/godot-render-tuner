@@ -134,8 +134,14 @@ func rows(section: String) -> Array:
 
 
 ## A section renders when at least one of its rows' source interfaces has a
-## live target right now (the lighting section disappears with no sun).
+## live target right now, and the interface it requires (GRTLayout "requires")
+## has one: the lighting section disappears with no sun, VoxelGI with none.
 func section_available(section: String) -> bool:
+	var required: String = GRTLayout.SECTIONS.get(section, {}).get("requires", "")
+	if not required.is_empty():
+		var owner: GRTSettingsProvider = _by_section.get(required)
+		if owner == null or not owner.has_target():
+			return false
 	for row: Dictionary in rows(section):
 		var provider: GRTSettingsProvider = _by_section.get(row["source"])
 		if provider != null and provider.has_target() and provider.has_key(row["key"]):

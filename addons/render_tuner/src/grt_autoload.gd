@@ -448,13 +448,9 @@ func _bind_integrations() -> void:
 
 ## The multi-object providers' current objects: source id -> Array.
 func _group_targets() -> Dictionary:
-	var datas: Array = []
-	for node: VoxelGI in scene.voxel_gis:
-		if node.data != null:
-			datas.append(node.data)
 	return {
 		"camera": [scene.camera_attributes, scene.view_attributes],
-		"voxel_gi": datas,
+		"voxel_gi": scene.voxel_gis,
 		"reflection_probe": scene.reflection_probes,
 	}
 

@@ -21,6 +21,14 @@ var schema_class: String = ""
 var per_object_baseline: bool = true
 ## The bound objects; the first is the one values are read from.
 var targets: Array[Object] = []
+## When set, every key except `node_keys` reads and writes the object held in
+## this property of each target (a VoxelGI's "data"), so the node itself can
+## carry the section's enable toggle ("visible").
+var via: String = ""
+var node_keys: Array = []
+## Mirrors (every target after the first) restore these values instead of the
+## first target's baseline: the fly camera's copy keeps depth of field off.
+var mirror_restore: Dictionary = {}
 ## Object instance id -> {key -> value captured when the object was adopted}.
 var _own_baselines: Dictionary = {}
 
@@ -48,6 +56,9 @@ func bind_all(objects: Array) -> bool:
 			_own_baselines.erase(id)
 	if defaults.is_empty() and not live.is_empty():
 		_capture_defaults(schema_class)
+		for key: String in node_keys:
+			if key == "visible":
+				defaults[key] = true
 	return true
 
 
@@ -64,7 +75,8 @@ func capture_baseline() -> void:
 			continue
 		var values: Dictionary = {}
 		for entry: Dictionary in schema:
-			values[entry["key"]] = object.get(entry["key"])
+			var holder: Object = _holder(object, entry["key"])
+			values[entry["key"]] = holder.get(entry["key"]) if holder != null else null
 		_own_baselines[id] = values
 	var first: Array[Object] = _valid_targets()
 	baseline = _own_baselines.get(first[0].get_instance_id(), {}).duplicate() \
@@ -74,15 +86,35 @@ func capture_baseline() -> void:
 
 func get_live(key: String) -> Variant:
 	var live: Array[Object] = _valid_targets()
-	return live[0].get(key) if not live.is_empty() else null
+	if live.is_empty():
+		return null
+	var holder: Object = _holder(live[0], key)
+	return holder.get(key) if holder != null else null
 
 
 func set_live(key: String, value: Variant) -> void:
-	var restore: bool = per_object_baseline and baseline.has(key) \
-			and value == baseline[key]
-	for object: Object in _valid_targets():
-		var own: Dictionary = _own_baselines.get(object.get_instance_id(), {})
-		object.set(key, own[key] if restore and own.has(key) else value)
+	var restore: bool = baseline.has(key) and value == baseline[key]
+	var live: Array[Object] = _valid_targets()
+	for i: int in live.size():
+		var holder: Object = _holder(live[i], key)
+		if holder == null:
+			continue
+		var write: Variant = value
+		if restore and per_object_baseline:
+			var own: Dictionary = _own_baselines.get(live[i].get_instance_id(), {})
+			write = own.get(key, value)
+		elif restore and i > 0 and mirror_restore.has(key):
+			write = mirror_restore[key]
+		holder.set(key, write)
+
+
+## The object `key` lives on for `object`: the object itself, or the resource
+## in its `via` property.
+func _holder(object: Object, key: String) -> Object:
+	if via.is_empty() or node_keys.has(key):
+		return object
+	var inner: Variant = object.get(via)
+	return inner if inner is Object else null
 
 
 func _valid_targets() -> Array[Object]:
@@ -127,14 +159,22 @@ static func for_camera_attributes() -> GRTGroupProvider:
 	return provider
 
 
-## The live VoxelGIData values of every VoxelGI in the game's world (the
-## node's own subdiv and size need a re-bake, so they are not here).
+## Every VoxelGI in the game's world: its visibility (the section's enable
+## toggle) and its data's live values (subdiv and size need a re-bake, so they
+## are not here).
 static func for_voxel_gi() -> GRTGroupProvider:
 	var provider := GRTGroupProvider.new()
 	provider.section = "voxel_gi"
 	provider.title = "VoxelGI"
 	provider.schema_class = "VoxelGIData"
+	provider.via = "data"
+	provider.node_keys = ["visible"]
 	provider._specs = [
+		{
+			"section": {"id": "voxelgi"}, "class": "VoxelGI",
+			"keys": ["visible"], "gate_key": "visible",
+			"labels": {"visible": "Enabled"},
+		},
 		{
 			"section": {"id": "voxelgi"},
 			"keys": ["energy", "propagation", "dynamic_range", "bias", "normal_bias",
@@ -153,6 +193,11 @@ static func for_reflection_probes() -> GRTGroupProvider:
 	provider.title = "Reflection probes"
 	provider.schema_class = "ReflectionProbe"
 	provider._specs = [
+		{
+			"section": {"id": "reflection_probes"},
+			"keys": ["visible"], "gate_key": "visible",
+			"labels": {"visible": "Enabled"},
+		},
 		{
 			"section": {"id": "reflection_probes"},
 			"keys": ["update_mode", "intensity", "max_distance", "enable_shadows",

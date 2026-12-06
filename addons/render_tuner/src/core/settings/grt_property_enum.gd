@@ -87,7 +87,9 @@ func section_contributions() -> Array:
 ## Turns one spec into a contribution: enumerates (or takes) the keys, derives
 ## labels, and tags each row with the routing metadata the catalog needs.
 func _build_contribution(spec: Dictionary) -> Dictionary:
-	var class_name_str: String = target_class_name()
+	# A spec may name its own class (a node's "visible" next to its resource's
+	# values); the default is the interface's.
+	var class_name_str: String = spec.get("class", target_class_name())
 	var filters: Array = spec.get("filters", [spec.get("filter", "")])
 	var labels: Dictionary = spec.get("labels", {})
 	var overrides: Dictionary = spec.get("overrides", {})
@@ -250,6 +252,12 @@ static func for_light() -> GRTPropertyEnum:
 	provider.section = "light"
 	provider.title = "Light"
 	provider._specs = [
+		{
+			# The sun's visibility: the section's enable toggle.
+			"section": {"id": "light"},
+			"keys": ["visible"], "gate_key": "visible",
+			"labels": {"visible": "Enabled"},
+		},
 		{
 			"section": {"id": "light"},
 			"filters": ["light_"],

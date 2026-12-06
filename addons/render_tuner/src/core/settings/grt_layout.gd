@@ -17,17 +17,20 @@ extends RefCounted
 ## field, glow), the final color (exposure, tonemap, adjustments) and last
 ## anti-aliasing, which works on the finished image. Interfaces route rows
 ## into these ids; a section an interface declares that is not listed here
-## keeps the interface's own name and priority.
+## keeps the interface's own name and priority. "requires" names the settings
+## source whose scene nodes the section is about: without one in the scene
+## (no directional light, no VoxelGI, no probe) the section is not shown.
 const SECTIONS: Dictionary = {
 	"performance": {"name": "Resolution & performance", "priority": 0},
 	"detail": {"name": "Detail & textures", "priority": 1},
-	"light": {"name": "Lighting", "priority": 2},
+	"light": {"name": "Lighting", "priority": 2, "requires": "light"},
 	"shadows": {"name": "Shadows", "priority": 3},
 	"sky": {"name": "Sky", "priority": 4},
 	"ambient": {"name": "Ambient light", "priority": 5},
 	"gi": {"name": "Global Illumination", "priority": 6},
-	"voxelgi": {"name": "VoxelGI", "priority": 7},
-	"reflection_probes": {"name": "Reflection probes", "priority": 8},
+	"voxelgi": {"name": "VoxelGI", "priority": 7, "requires": "voxel_gi"},
+	"reflection_probes": {"name": "Reflection probes", "priority": 8,
+		"requires": "reflection_probe"},
 	"ao": {"name": "Ambient Occlusion", "priority": 9},
 	"ssr": {"name": "Screen-space reflections", "priority": 10},
 	"fog": {"name": "Fog", "priority": 11},
