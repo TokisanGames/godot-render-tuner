@@ -531,7 +531,13 @@ func handle_key(event: InputEvent) -> bool:
 		KEY_TAB:
 			var slots: Array[int] = autoload.profile_slots()
 			if not slots.is_empty():
-				var next: int = slots[(slots.find(active_profile) + 1) % slots.size()]
+				# Tab: next saved profile, Shift+Tab: previous.
+				var index: int = slots.find(active_profile)
+				var next: int
+				if index < 0:
+					next = slots[-1] if event.shift_pressed else slots[0]
+				else:
+					next = slots[posmod(index + (-1 if event.shift_pressed else 1), slots.size())]
 				if next != active_profile:  # Tab never deselects.
 					apply_profile(next)
 		_:

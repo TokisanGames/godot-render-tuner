@@ -265,7 +265,7 @@ func setup_tuner(tuner: GRTTuner) -> void:
 	# Keyboard commands, at the bottom of the panel.
 	var keys: Label = named(Label.new(), "KeyCommands")
 	keys.text = ("(%s) close · (F12) panel / HUD / hidden · (R)eset pose · "
-			+ "(1-0) profile · Ctrl+(1-0) save to profile · (Tab) next profile · Ctrl+Z undo · Ctrl+Shift+Z redo · Esc mouse") % _prefs.hotkey_label()
+			+ "(1-0) profile · Ctrl+(1-0) save to profile · (Tab/Shift+Tab) next/previous profile · Ctrl+Z undo · Ctrl+Shift+Z redo · Esc mouse") % _prefs.hotkey_label()
 	keys.add_theme_font_size_override("font_size", 11)
 	keys.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	keys.modulate = Color(1.0, 1.0, 1.0, 0.65)
