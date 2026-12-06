@@ -39,6 +39,8 @@ var _sun_elevation: HSlider
 var _title_row: HBoxContainer
 var _title_label: RichTextLabel
 var _close_button: Button
+## Holds the HUD (GRTHud.dock()) under the title, outside the scroll view.
+var monitor_slot: HBoxContainer
 ## "!" Clear All GRT Settings button and its confirmation.
 var _clear_all_button: Button
 var _clear_all_dialog: ConfirmationDialog
@@ -114,6 +116,9 @@ func _ready() -> void:
 	_title_row = named(HBoxContainer.new(), "Title")
 	_title_row.add_theme_constant_override("separation", 8)
 	frame.add_child(_title_row, true)
+	# The performance monitors dock here while the panel is shown.
+	monitor_slot = named(HBoxContainer.new(), "Monitors")
+	frame.add_child(monitor_slot, true)
 	var title_rule: HSeparator = named(HSeparator.new(), "Title")
 	title_rule.modulate = Color(1.0, 1.0, 1.0, 0.35)
 	frame.add_child(title_rule, true)
@@ -256,7 +261,7 @@ func setup_tuner(tuner: GRTTuner) -> void:
 
 	# Keyboard commands, at the bottom of the panel.
 	var keys: Label = named(Label.new(), "KeyCommands")
-	keys.text = ("(%s) close · (F9) panel · (F12) HUD · (R)eset pose · "
+	keys.text = ("(%s) close · (F12) panel / HUD / hidden · (R)eset pose · "
 			+ "(Tab) cycle effects · Ctrl+Z undo · Ctrl+Shift+Z redo · Esc mouse") % _prefs.hotkey_label()
 	keys.add_theme_font_size_override("font_size", 11)
 	keys.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART

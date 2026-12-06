@@ -1,7 +1,9 @@
 class_name GRTHud
 extends Label
-## Top-left HUD: smoothed FPS, GPU frame time (via RenderingDevice timestamp
-## markers, read back a couple of frames late), current view and FOV.
+## Performance monitors: smoothed FPS, GPU frame time (via RenderingDevice
+## timestamp markers, read back a couple of frames late) and the video memory
+## Godot has allocated. Shown on one line under the panel's title while the
+## panel is open (dock()), or on its own in the top right corner (float_corner()).
 
 const MARKER_NAME := "grt_frame"
 
@@ -14,10 +16,11 @@ var _refresh_timer: float = 0.0
 var _rd: RenderingDevice
 
 
+## True while docked in the panel: one line instead of a column.
+var _docked: bool = false
+
+
 func _ready() -> void:
-	offset_left = 12.0
-	offset_top = 12.0
-	add_theme_font_size_override("font_size", 15)
 	add_theme_color_override("font_shadow_color", Color(0.0, 0.0, 0.0, 0.85))
 	add_theme_constant_override("shadow_offset_x", 1)
 	add_theme_constant_override("shadow_offset_y", 1)
@@ -29,6 +32,33 @@ func _ready() -> void:
 func setup(effects: GRTEffects, camera: GRTFlyCamera) -> void:
 	_effects = effects
 	_camera = camera
+
+
+## Moves the monitors into `slot` (the panel's monitor row), on one line.
+func dock(slot: Container) -> void:
+	_docked = true
+	if get_parent() != slot:
+		reparent(slot, false)
+	set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
+	horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	add_theme_font_size_override("font_size", 13)
+	_update_text()
+
+
+## Moves the monitors to the top right corner of `layer`, one per line.
+func float_corner(layer: Node) -> void:
+	_docked = false
+	if get_parent() != layer:
+		reparent(layer, false)
+	set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+	grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	offset_left = -12.0
+	offset_right = -12.0
+	offset_top = 12.0
+	horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	add_theme_font_size_override("font_size", 15)
+	_update_text()
 
 
 func _process(delta: float) -> void:
@@ -66,9 +96,9 @@ func _update_text() -> void:
 		lines.append("GPU: %.2f ms" % _gpu_ms)
 	else:
 		lines.append("GPU: n/a")
-	if _camera != null:
-		lines.append("FOV: %d" % roundi(_camera.fov))
-	var out: String = ""
-	for line: String in lines:
-		out += line + "\n"
-	text = out.strip_edges()
+	# Godot's own allocations (textures, buffers, render targets), not the
+	# driver's total.
+	var vram: int = RenderingServer.get_rendering_info(
+			RenderingServer.RENDERING_INFO_VIDEO_MEM_USED)
+	lines.append("VRAM: %d MB" % roundi(vram / 1048576.0))
+	text = ("   ".join(lines)) if _docked else "\n".join(lines)

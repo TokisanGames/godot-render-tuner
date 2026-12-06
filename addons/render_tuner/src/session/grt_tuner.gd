@@ -49,6 +49,9 @@ var scene: GRTScene
 var camera: GRTFlyCamera
 var panel: GRTPanel
 var hud: GRTHud
+## What the session shows; F12 cycles through them.
+enum View { PANEL, HUD, HIDDEN }
+var view: View = View.PANEL
 var _mouse_captured: bool = false
 var _save_queued: bool = false
 ## Host state captured at open and restored at close.
@@ -284,12 +287,30 @@ func _build_ui() -> void:
 	hud.theme = _default_theme
 	_ui_layer.add_child(hud, true)
 	hud.setup(effects, camera)
+	set_view(View.PANEL)
 	_input_shim = GRTInputShim.new()
 	_input_shim.name = "GRTInput"
 	_input_shim.tuner = self
 	_input_shim.camera = camera
 	_input_shim.ui_layer = _ui_layer
 	_ui_layer.add_child(_input_shim, true)
+
+
+## Shows the panel (with the monitors under its title), the monitors alone
+## in the top right corner, or nothing.
+func set_view(next: View) -> void:
+	view = next
+	if panel == null or hud == null:
+		return
+	if panel.monitor_slot == null:  # The panel builds it in _ready().
+		panel.ready.connect(func() -> void: set_view(view), CONNECT_ONE_SHOT)
+		return
+	panel.visible = view == View.PANEL
+	hud.visible = view != View.HIDDEN
+	if view == View.PANEL:
+		hud.dock(panel.monitor_slot)
+	else:
+		hud.float_corner(_ui_layer)
 
 
 ## Smaller, tighter tooltip text than the engine default.
@@ -439,12 +460,8 @@ func handle_key(event: InputEvent) -> bool:
 	match event.physical_keycode:
 		KEY_F11:
 			_toggle_fullscreen()
-		KEY_F9:
-			if panel != null:
-				panel.visible = not panel.visible
 		KEY_F12:
-			if hud != null:
-				hud.visible = not hud.visible
+			set_view(((view + 1) % View.size()) as View)
 		KEY_ESCAPE:
 			if _mouse_captured:
 				release_mouse()
