@@ -23,7 +23,7 @@ const PLUGIN_PATH: String = "res://addons/render_tuner/plugin.cfg"
 ## Plugin version, mirrored from plugin.cfg's `version` — bump both together.
 ## Read-only by design, for hosts that want to show or check it.
 @export_custom(PROPERTY_HINT_NONE, "", PROPERTY_USAGE_EDITOR | PROPERTY_USAGE_READ_ONLY)
-var version: String = "0.3.0"
+var version: String = "0.4.0"
 
 ## The event-fed index of the few node kinds targets are resolved from
 ## (seeded once at startup, then maintained by node_added / node_removed).
