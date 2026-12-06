@@ -57,6 +57,8 @@ var _scene_id: String = ""
 var _applied_frame: int = -1
 var _reapply_scheduled: bool = false
 var _seeded: bool = false
+## Optional integration specs for other plugins; see _discover_integrations().
+const INTEGRATIONS_DIR := "res://addons/render_tuner/src/integrations"
 var _retarget_scheduled: bool = false
 var _retarget_pending: Array[GRTIntegrationProvider] = []
 
@@ -70,10 +72,11 @@ func _ready() -> void:
 	index = GRTNodeIndex.new()
 	scene = GRTScene.new(index)
 	settings = GRTSettings.new()
-	# Plugins GRT knows ship their spec with GRT; each registers only when
-	# the project has the plugin's class. Registered before the seed so the
-	# seed indexes their nodes.
-	register_integration(GRTSky3D.spec())
+	# Integrations shipped in src/integrations/ (optional, deletable); each
+	# registers only when the project has the plugin's class. Registered
+	# before the seed so the seed indexes their nodes.
+	for spec: Dictionary in _discover_integrations():
+		register_integration(spec)
 	prefs = GRTPrefs.new()
 	prefs.load(store.load_settings(GRTConfigStore.GLOBAL_SECTION).get("grt", {}))
 	prefs.prefs_changed.connect(_save_prefs)
@@ -413,7 +416,7 @@ func scene_section(current: Node = null) -> String:
 
 
 ## Public API: registers a plugin's settings with GRT from a plain-data spec
-## (see GRTIntegrationProvider for the keys; core/integrations/grt_sky3d.gd is
+## (see GRTIntegrationProvider for the keys; src/integrations/grt_sky3d.gd is
 ## a complete example). Needs no GRT types, so a plugin can call it guarded:
 ##
 ##     var grt: Node = get_node_or_null("/root/GRT")
@@ -442,6 +445,37 @@ func register_integration(spec: Dictionary) -> bool:
 				tree_scene if tree_scene != null else get_tree().root)
 		retarget()
 	return true
+
+
+## The specs of the integration scripts in INTEGRATIONS_DIR: every script
+## with a static spec() -> Dictionary. Nothing else in GRT names them, so
+## deleting one, or the whole folder, only removes that plugin's rows.
+func _discover_integrations() -> Array[Dictionary]:
+	var specs: Array[Dictionary] = []
+	if not DirAccess.dir_exists_absolute(INTEGRATIONS_DIR):
+		return specs
+	for path: String in script_files(INTEGRATIONS_DIR):
+		var script: GDScript = load(path)
+		if script == null:
+			continue
+		for method: Dictionary in script.get_script_method_list():
+			if method["name"] == "spec" and method["flags"] & METHOD_FLAG_STATIC:
+				var spec: Variant = script.call("spec")
+				if spec is Dictionary:
+					specs.append(spec)
+				break
+	return specs
+
+
+## The .gd scripts directly in `dir`, also in exported games (where they are
+## listed under their .remap name).
+static func script_files(dir: String) -> PackedStringArray:
+	var out: PackedStringArray = []
+	for file_name: String in DirAccess.get_files_at(dir):
+		file_name = file_name.trim_suffix(".remap")
+		if file_name.ends_with(".gd") and not out.has(dir + "/" + file_name):
+			out.append(dir + "/" + file_name)
+	return out
 
 
 ## Re-resolves targets (no config restore) once the tree settles: a plugin

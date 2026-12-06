@@ -7,7 +7,8 @@ extends RefCounted
 ## rows it drives are superseded: Sky3D rewrites them on every update, so
 ## tuning them directly would be overwritten anyway.
 ##
-## Registered by the autoload at startup when the project has the Sky3D class.
+## Found by the autoload at startup (any script in src/integrations/ with a static
+## spec()) and registered when the project has the Sky3D class. Safe to delete.
 
 
 static func spec() -> Dictionary:

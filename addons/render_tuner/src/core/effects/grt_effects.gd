@@ -123,11 +123,7 @@ func _discover_modules() -> void:
 
 ## Loads the first CompositorEffect script in `dir` (not recursive).
 func _load_module(dir: String) -> CompositorEffect:
-	var files: PackedStringArray = DirAccess.get_files_at(dir)
-	for file_name: String in files:
-		if not file_name.ends_with(".gd"):
-			continue
-		var path: String = dir + "/" + file_name
+	for path: String in GRTAutoload.script_files(dir):
 		var script: GDScript = load(path)
 		if script == null or script.get_instance_base_type() != &"CompositorEffect":
 			continue

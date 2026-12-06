@@ -3,7 +3,7 @@ extends GRTSettingsProvider
 ## Settings of a third-party plugin's node (Sky3D, a weather system, ...),
 ## built from a plain-data spec so a plugin can register with GRT without
 ## depending on any GRT class. GRT ships specs for plugins it knows (see
-## core/integrations/); any other plugin can pass its own to
+## src/integrations/); any other plugin can pass its own to
 ## `GRT.register_integration(spec)`.
 ##
 ## Spec keys:
