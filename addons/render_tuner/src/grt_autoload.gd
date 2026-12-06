@@ -403,6 +403,8 @@ func clear_saved(scope: String, write: bool = true) -> void:
 ## but nothing is restored over the operator's live changes. Passing null
 ## returns to following the tree's current scene.
 func apply_scene(level_root: Node, scene_id: String = "") -> void:
+	if scene == null:
+		return  # Plugin disabled: the API does nothing.
 	scene.level_override = level_root
 	_scene_id = scene_id if level_root != null else ""
 	_applied_frame = Engine.get_process_frames()
@@ -415,6 +417,8 @@ func apply_scene(level_root: Node, scene_id: String = "") -> void:
 ## apply_scene() set, else the level's (or current scene's) file path, else
 ## [global].
 func scene_section(current: Node = null) -> String:
+	if scene == null:
+		return GRTConfigStore.GLOBAL_SECTION
 	if is_instance_valid(scene.level_override):
 		if not _scene_id.is_empty():
 			return _scene_id
@@ -541,6 +545,8 @@ func _group_targets() -> Dictionary:
 ## scene changes, tree events and the tuner session all come through here.
 ## Returns true when any target changed.
 func retarget() -> bool:
+	if scene == null:
+		return false  # Plugin disabled: the API does nothing.
 	var changed: bool = scene.resolve(get_tree())
 	ensure_settings(scene.environment, scene.viewport, scene.sun)
 	settings.rebind_groups(_group_targets())
