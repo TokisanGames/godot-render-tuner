@@ -57,6 +57,10 @@ var _scene_id: String = ""
 var _applied_frame: int = -1
 var _reapply_scheduled: bool = false
 var _seeded: bool = false
+## Profiles are saved in ini sections "custom1" ... "custom9", "custom0".
+const PROFILE_PREFIX := "custom"
+## The scene toggles' own state: everything shown.
+const SCENE_DEFAULTS: Dictionary = {"textures_off": false, "lighting_off": false, "sky_off": false}
 ## Optional integration specs for other plugins; see _discover_integrations().
 const INTEGRATIONS_DIR := "res://addons/render_tuner/src/integrations"
 var _retarget_scheduled: bool = false
@@ -371,9 +375,21 @@ func clear_saved(scope: String, write: bool = true) -> void:
 			store.erase_section(scope)
 		else:
 			store.save_settings(scope, kept)
+	_reset_to_game()
+	_apply_for_scene(get_tree().current_scene, true)
+
+
+## Puts every setting, effect selection and scene toggle back to the game's
+## own state (nothing is written).
+func _reset_to_game() -> void:
 	settings.clear_all()
-	# The game's own effect selection: whichever built-in member its
-	# environment had enabled when GRT first saw it.
+	effects.restore(_game_selection())
+	toggles.restore(SCENE_DEFAULTS)
+
+
+## The game's own effect selection: whichever built-in member its environment
+## had enabled when GRT first saw it.
+func _game_selection() -> Dictionary:
 	var selection: Dictionary = {}
 	for family: String in effects.families():
 		var flags: Dictionary = GRTEffects.ENABLE_FLAGS.get(family, {})
@@ -383,9 +399,82 @@ func clear_saved(scope: String, write: bool = true) -> void:
 				selected = member
 				break
 		selection[family] = selected
-	effects.restore(selection)
-	toggles.restore({"textures_off": false, "lighting_off": false, "sky_off": false})
+	return selection
+
+
+# --- Profiles ---------------------------------------------------------------
+
+
+## The ini section of profile `slot` (the number key: 1-9, 0).
+static func profile_section(slot: int) -> String:
+	return PROFILE_PREFIX + str(slot)
+
+
+## Saves the complete current state (every change from the game's own values,
+## the effect selections, the scene toggles) as profile `slot`, written now.
+func save_profile(slot: int) -> void:
+	if store == null or settings == null:
+		return
+	var data: Dictionary = settings.serialize()
+	data["effects"] = effects.serialize(true)
+	data["scene"] = toggles.serialize()
+	store.save_settings(profile_section(slot), data)
+
+
+## Makes profile `slot` a new profile holding the game's own state (every
+## setting back to its starting value) and switches to it.
+func new_profile(slot: int) -> void:
+	if store == null or settings == null:
+		return
+	_reset_to_game()
+	save_profile(slot)
+
+
+## Erases profile `slot`.
+func clear_profile(slot: int) -> void:
+	if store != null:
+		store.erase_section(profile_section(slot))
+
+
+## Puts the game back to its own state, then applies what is saved for this
+## scene ([global], then the scene's section), as at scene start.
+func reload_saved() -> void:
+	if settings == null:
+		return
+	_reset_to_game()
 	_apply_for_scene(get_tree().current_scene, true)
+
+
+## Applies profile `slot`: everything goes back to the game's own state first,
+## so a setting the profile does not change is not carried over from the last
+## one. Returns false when the slot is empty. Nothing is written; the caller
+## saves the new state like any other change.
+func apply_profile(slot: int) -> bool:
+	if store == null or settings == null:
+		return false
+	var data: Dictionary = store.load_settings(profile_section(slot))
+	if data.is_empty():
+		return false
+	_reset_to_game()
+	var selection: Dictionary = _game_selection()
+	selection.merge(data.get("effects", {}), true)
+	var scene_state: Dictionary = SCENE_DEFAULTS.duplicate()
+	scene_state.merge(data.get("scene", {}), true)
+	toggles.restore(scene_state)
+	effects.restore(selection)
+	settings.restore(data)
+	return true
+
+
+## The saved profile slots, in key order (1-9, then 0).
+func profile_slots() -> Array[int]:
+	var out: Array[int] = []
+	if store == null:
+		return out
+	for slot: int in [1, 2, 3, 4, 5, 6, 7, 8, 9, 0]:
+		if not store.load_settings(profile_section(slot)).is_empty():
+			out.append(slot)
+	return out
 
 
 ## Public API for games with their own level loader (levels added under a

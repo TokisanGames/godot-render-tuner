@@ -41,6 +41,13 @@ var _title_label: RichTextLabel
 var _close_button: Button
 ## Holds the HUD (GRTHud.dock()) under the title, outside the scroll view.
 var monitor_slot: HBoxContainer
+## Under the monitors: the save scope and the profiles.
+var _session_bar: HBoxContainer
+## Profile number key -> its button in the session bar.
+var _profile_buttons: Dictionary = {}
+var _clear_profile_button: Button
+var _clear_scene_button: Button
+var _clear_global_button: Button
 ## "!" Clear All GRT Settings button and its confirmation.
 var _clear_all_button: Button
 var _clear_all_dialog: ConfirmationDialog
@@ -119,6 +126,10 @@ func _ready() -> void:
 	# The performance monitors dock here while the panel is shown.
 	monitor_slot = named(HBoxContainer.new(), "Monitors")
 	frame.add_child(monitor_slot, true)
+	# Save scope and profiles, filled in by setup_tuner().
+	_session_bar = named(HBoxContainer.new(), "Session")
+	_session_bar.add_theme_constant_override("separation", 4)
+	frame.add_child(_session_bar, true)
 	var title_rule: HSeparator = named(HSeparator.new(), "Title")
 	title_rule.modulate = Color(1.0, 1.0, 1.0, 0.35)
 	frame.add_child(title_rule, true)
@@ -208,6 +219,7 @@ func setup_tuner(tuner: GRTTuner) -> void:
 	_title_label.text += "   v" + _tuner.autoload.version
 	_close_button.visible = true
 	_build_clear_all()
+	_build_session_bar()
 	# The hotkey button follows preference changes (e.g. a programmatic
 	# rebind); the key and its modifiers arrive as separate writes.
 	_prefs.prefs_changed.connect(func(key: String) -> void:
@@ -221,21 +233,12 @@ func setup_tuner(tuner: GRTTuner) -> void:
 	_sections_parent = tuner_box
 	var settings_content: VBoxContainer = _collapsible("Settings", true)
 	_sections_parent = settings_content
-	# Save scope first, then the startup/persistence options.
-	settings_content.add_child(_tuner._build_scope_selector(), true)
 	var apply_check: CheckButton = _toggle_row(settings_content, "Load environment settings at start",
 		func() -> bool: return bool(_prefs.get_value("apply_at_start", true)),
 		func(on: bool) -> void: _prefs.set_value("apply_at_start", on))
 	apply_check.tooltip_text = "Off: grt_config.ini is not applied on boot or " \
 			+ "scene change. The scene's own state is still read so the " \
 			+ "panel mirrors it."
-	var persist_check: CheckButton = _toggle_row(settings_content, "Persist settings",
-		func() -> bool: return _tuner.persist,
-		func(on: bool) -> void:
-			_tuner.persist = on
-			_prefs.set_value("persist", on))
-	persist_check.tooltip_text = "When off, changes last only for this session " \
-			+ "(testing) and nothing is written to grt_config.ini."
 	var export_check: CheckButton = _toggle_row(settings_content, "Export GRT",
 		func() -> bool: return bool(_prefs.get_value("overlay_in_export", false)),
 		func(on: bool) -> void: _prefs.set_value("overlay_in_export", on))
@@ -262,7 +265,7 @@ func setup_tuner(tuner: GRTTuner) -> void:
 	# Keyboard commands, at the bottom of the panel.
 	var keys: Label = named(Label.new(), "KeyCommands")
 	keys.text = ("(%s) close · (F12) panel / HUD / hidden · (R)eset pose · "
-			+ "(Tab) cycle effects · Ctrl+Z undo · Ctrl+Shift+Z redo · Esc mouse") % _prefs.hotkey_label()
+			+ "(1-0) profile · Ctrl+(1-0) save to profile · (Tab) next profile · Ctrl+Z undo · Ctrl+Shift+Z redo · Esc mouse") % _prefs.hotkey_label()
 	keys.add_theme_font_size_override("font_size", 11)
 	keys.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	keys.modulate = Color(1.0, 1.0, 1.0, 0.65)
@@ -280,35 +283,142 @@ func _build_clear_all() -> void:
 	_title_row.move_child(_clear_all_button, _close_button.get_index())
 	_clear_all_dialog = named(ConfirmationDialog.new(), "Clear All")
 	_clear_all_dialog.title = "Clear All GRT Settings"
-	_clear_all_dialog.ok_button_text = "Clear"
 	_clear_all_dialog.theme = theme
 	# Let the theme's dark rounded frame show instead of the window's own
 	# grey clear color.
 	_clear_all_dialog.transparent_bg = true
 	_clear_all_dialog.get_label().add_theme_font_size_override("font_size", 13)
-	# The main action in the accent; neither button shows a focus outline.
-	var ok: Button = _clear_all_dialog.get_ok_button()
-	var cancel: Button = _clear_all_dialog.get_cancel_button()
-	for button: Button in [ok, cancel]:
-		button.add_theme_font_size_override("font_size", 13)
-		button.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+	_clear_all_dialog.dialog_text = ("Choose what to reset. Its saved GRT settings are\n"
+			+ "removed and the game goes back to its own values.\n"
+			+ "This cannot be undone.")
+	# One button per thing to clear (shown when there is one); OK is unused.
+	_clear_all_dialog.get_ok_button().visible = false
+	# Each button is added left of the last: Profile, Scene, Global, Cancel.
+	_clear_global_button = _clear_all_dialog.add_button("Clear Global", false, "global")
+	_clear_scene_button = _clear_all_dialog.add_button("", false, "scene")
+	_clear_profile_button = _clear_all_dialog.add_button("", false, "profile")
 	var accent: StyleBoxFlat = _pill(GRTTuner.ACCENT)
 	accent.content_margin_top = 4.0
 	accent.content_margin_bottom = 4.0
-	ok.add_theme_stylebox_override("normal", accent)
 	var accent_hover: StyleBoxFlat = accent.duplicate()
 	accent_hover.bg_color = GRTTuner.ACCENT.lightened(0.15)
-	ok.add_theme_stylebox_override("hover", accent_hover)
-	ok.add_theme_stylebox_override("pressed", accent_hover)
-	_clear_all_dialog.confirmed.connect(func() -> void:
-		if _tuner != null:
-			_tuner.clear_all_settings())
+	for button: Button in [_clear_profile_button, _clear_scene_button,
+			_clear_global_button, _clear_all_dialog.get_cancel_button()]:
+		button.add_theme_font_size_override("font_size", 13)
+		button.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+		if button != _clear_all_dialog.get_cancel_button():
+			button.add_theme_stylebox_override("normal", accent)
+			button.add_theme_stylebox_override("hover", accent_hover)
+			button.add_theme_stylebox_override("pressed", accent_hover)
+	_clear_all_dialog.custom_action.connect(_on_clear_action)
 	add_child(_clear_all_dialog, true)
 	_clear_all_button.pressed.connect(func() -> void:
-		_clear_all_dialog.dialog_text = ("Reset all GRT settings saved for %s?\n\n"
-				+ "GRT's changes are removed and every setting goes back to\n"
-				+ "the game's own value. This cannot be undone.") % _tuner.scope_description()
+		_clear_profile_button.visible = _tuner.active_profile >= 0
+		_clear_profile_button.text = "Clear Profile %d" % _tuner.active_profile
+		_clear_scene_button.visible = _tuner.has_scene_section()
+		_clear_scene_button.text = "Clear Scene %s" % _tuner.scene_label()
+		_clear_all_dialog.reset_size()
 		_clear_all_dialog.popup_centered())
+
+
+func _on_clear_action(action: StringName) -> void:
+	_clear_all_dialog.hide()
+	if _tuner == null:
+		return
+	match String(action):
+		"profile":
+			_tuner.clear_profile(_tuner.active_profile)
+		"scene":
+			_tuner.clear_section(_tuner.autoload.scene_section())
+		"global":
+			_tuner.clear_section(GRTConfigStore.GLOBAL_SECTION)
+
+
+## The session bar: where changes are saved (Global | Scene) and its autosave
+## switch, then the profiles 1-0 and theirs. A profile button shows three
+## states: selected (filled), saved, and empty (dim).
+func _build_session_bar() -> void:
+	var scope_strip: PanelContainer = named(PanelContainer.new(), "Scope Modes")
+	scope_strip.add_theme_stylebox_override("panel", _strip_style())
+	var scope_row: HBoxContainer = named(HBoxContainer.new(), "Scope Modes")
+	scope_row.add_theme_constant_override("separation", 0)
+	scope_strip.add_child(scope_row, true)
+	var group := ButtonGroup.new()
+	var titles: Array[String] = ["Global", "Scene"]
+	var tips: Array[String] = ["Changes are saved for all scenes.",
+		"Changes are saved for this scene only, over the global ones."]
+	for i: int in 2:
+		var button: Button = named(Button.new(), titles[i] + " Scope")
+		button.text = titles[i]
+		button.tooltip_text = tips[i]
+		button.toggle_mode = true
+		button.button_group = group
+		button.focus_mode = Control.FOCUS_NONE
+		_style_mode_button(button, 5.0)
+		button.button_pressed = _tuner.scope == i
+		button.toggled.connect(func(on: bool) -> void:
+			if on:
+				_tuner.scope = i)
+		scope_row.add_child(button, true)
+	_session_bar.add_child(scope_strip, true)
+	var scope_save: CheckBox = named(CheckBox.new(), "Scope Autosave")
+	scope_save.focus_mode = Control.FOCUS_NONE
+	scope_save.button_pressed = _tuner.persist
+	scope_save.tooltip_text = "Autosave: changes are written to the Global or " \
+			+ "Scene settings as you make them.\nOff: changes last only for this session."
+	scope_save.toggled.connect(func(on: bool) -> void:
+		_tuner.persist = on
+		_prefs.set_value("persist", on))
+	_session_bar.add_child(scope_save, true)
+	var spacer: Control = named(Control.new(), "Session Spacer")
+	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_session_bar.add_child(spacer, true)
+
+	var strip: PanelContainer = named(PanelContainer.new(), "Profile Modes")
+	strip.add_theme_stylebox_override("panel", _strip_style())
+	var row: HBoxContainer = named(HBoxContainer.new(), "Profile Modes")
+	row.add_theme_constant_override("separation", 0)
+	strip.add_child(row, true)
+	for slot: int in [1, 2, 3, 4, 5, 6, 7, 8, 9, 0]:
+		var button: Button = named(Button.new(), "Profile %d" % slot)
+		button.text = str(slot)
+		button.tooltip_text = ("Profile %d: press %d or click to switch (a new profile "
+				+ "starts from the game's own settings).\nCtrl+%d or Ctrl+click saves "
+				+ "the current settings here.") % [slot, slot, slot]
+		button.toggle_mode = true
+		button.focus_mode = Control.FOCUS_NONE
+		_style_mode_button(button, 4.0)
+		button.pressed.connect(func() -> void:
+			if Input.is_key_pressed(KEY_CTRL) or Input.is_key_pressed(KEY_META):
+				_tuner.save_profile(slot)
+			else:
+				_tuner.apply_profile(slot)
+			refresh_profiles())
+		row.add_child(button, true)
+		_profile_buttons[slot] = button
+	_session_bar.add_child(strip, true)
+	var profile_save: CheckBox = named(CheckBox.new(), "Profile Autosave")
+	profile_save.focus_mode = Control.FOCUS_NONE
+	profile_save.button_pressed = _tuner.profile_autosave()
+	profile_save.tooltip_text = "Autosave to profile: changes are also written " \
+			+ "to the selected profile."
+	profile_save.toggled.connect(func(on: bool) -> void:
+		_prefs.set_value("profile_autosave", on))
+	_session_bar.add_child(profile_save, true)
+	refresh_profiles()
+
+
+## Shows which profile is selected, which slots hold a profile and which are
+## empty.
+func refresh_profiles() -> void:
+	if _tuner == null:
+		return
+	var saved: Array[int] = _tuner.autoload.profile_slots()
+	for slot: int in _profile_buttons:
+		var button: Button = _profile_buttons[slot]
+		button.set_pressed_no_signal(slot == _tuner.active_profile)
+		var alpha: float = 0.85 if saved.has(slot) else 0.3
+		button.add_theme_color_override("font_color", Color(1.0, 1.0, 1.0, alpha))
 
 
 ## Updates the hotkey button's label from the stored binding.
@@ -538,10 +648,6 @@ func _build_family_section(box: VBoxContainer, meta: Dictionary) -> void:
 			row.add_child(divider, true)
 		var button: Button = named(Button.new(), id)
 		button.text = "None" if id == "disabled" else _effects.get_title(family, id)
-		# Number keys 1-4 drive one family (the tuner's binding): the key is
-		# in the tooltip there, so other families don't advertise dead keys.
-		if family == GRTEffects.HOTKEY_FAMILY and i < 4:
-			button.tooltip_text = "Key %d" % (i + 1)
 		button.toggle_mode = true
 		button.button_group = group
 		button.focus_mode = Control.FOCUS_NONE
@@ -581,14 +687,14 @@ static func _strip_style() -> StyleBoxFlat:
 
 
 ## Mode strip buttons: flat text, the active member a filled pill.
-static func _style_mode_button(button: Button) -> void:
+static func _style_mode_button(button: Button, pad: float = 6.0) -> void:
 	var empty := StyleBoxEmpty.new()
-	empty.content_margin_left = 6.0
-	empty.content_margin_right = 6.0
+	empty.content_margin_left = pad
+	empty.content_margin_right = pad
 	empty.content_margin_top = 3.0
 	empty.content_margin_bottom = 3.0
-	var hover: StyleBoxFlat = _pill(Color(1.0, 1.0, 1.0, 0.08))
-	var active: StyleBoxFlat = _pill(Color(0.26, 0.48, 0.85, 0.9))
+	var hover: StyleBoxFlat = _pill(Color(1.0, 1.0, 1.0, 0.08), pad)
+	var active: StyleBoxFlat = _pill(Color(0.26, 0.48, 0.85, 0.9), pad)
 	button.add_theme_stylebox_override("normal", empty)
 	button.add_theme_stylebox_override("hover", hover)
 	button.add_theme_stylebox_override("pressed", active)
@@ -601,12 +707,12 @@ static func _style_mode_button(button: Button) -> void:
 	button.add_theme_font_size_override("font_size", SELECTOR_FONT_SIZE)
 
 
-static func _pill(color: Color) -> StyleBoxFlat:
+static func _pill(color: Color, pad: float = 6.0) -> StyleBoxFlat:
 	var style := StyleBoxFlat.new()
 	style.bg_color = color
 	style.set_corner_radius_all(4)
-	style.content_margin_left = 6.0
-	style.content_margin_right = 6.0
+	style.content_margin_left = pad
+	style.content_margin_right = pad
 	style.content_margin_top = 3.0
 	style.content_margin_bottom = 3.0
 	return style

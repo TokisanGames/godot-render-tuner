@@ -15,6 +15,7 @@ signal prefs_changed(key: String)
 const DEFAULTS: Dictionary = {
 	"apply_at_start": true,
 	"persist": true,
+	"profile_autosave": true,
 	"overlay_in_export": false,
 	"hotkey_key": KEY_QUOTELEFT,
 	"hotkey_mods": 2,

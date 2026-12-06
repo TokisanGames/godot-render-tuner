@@ -75,6 +75,11 @@ var _closing: bool = false
 ## True while Clear All runs: its resets and re-applies must not be saved
 ## back into the section that was just cleared.
 var _clearing: bool = false
+## The selected profile (its number key), or -1.
+var active_profile: int = -1
+## The lower-third message line (show_message()).
+var _message: Label
+var _message_tween: Tween
 ## Undo / redo of the operator's changes this session (Ctrl+Z, Ctrl+Shift+Z).
 var history := GRTHistory.new()
 ## True while an undo or redo writes, so the write is not recorded again.
@@ -115,7 +120,7 @@ func _ready() -> void:
 	_build_ui.call_deferred()
 
 	effects.selection_changed.connect(_queue_save)
-	toggles.feature_state_changed.connect(_queue_save)
+	toggles.feature_state_changed.connect(_on_feature_state_changed)
 	autoload.settings.settings_changed.connect(_queue_save)
 	autoload.settings.value_changed.connect(_on_value_changed)
 	_effect_selection = effects.serialize()
@@ -288,6 +293,19 @@ func _build_ui() -> void:
 	_ui_layer.add_child(hud, true)
 	hud.setup(effects, camera)
 	set_view(View.PANEL)
+	_message = GRTPanel.named(Label.new(), "Message")
+	_message.theme = _default_theme
+	_message.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_message.anchor_left = 0.0
+	_message.anchor_right = 1.0
+	_message.anchor_top = 0.66
+	_message.anchor_bottom = 0.66
+	_message.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_message.add_theme_font_size_override("font_size", 20)
+	_message.add_theme_color_override("font_shadow_color", Color(0.0, 0.0, 0.0, 0.85))
+	_message.add_theme_constant_override("shadow_outline_size", 4)
+	_message.modulate.a = 0.0
+	_ui_layer.add_child(_message, true)
 	_input_shim = GRTInputShim.new()
 	_input_shim.name = "GRTInput"
 	_input_shim.tuner = self
@@ -424,25 +442,6 @@ func _wire_camera() -> void:
 	camera.save_home_pose()
 
 
-func _build_scope_selector() -> HBoxContainer:
-	var row: HBoxContainer = GRTPanel.named(HBoxContainer.new(), "Save Scope")
-	row.add_theme_constant_override("separation", 8)
-	var label: Label = GRTPanel.named(Label.new(), "Save Scope")
-	label.text = "Save scope"
-	label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	var select: OptionButton = GRTPanel.named(OptionButton.new(), "Save Scope")
-	select.focus_mode = Control.FOCUS_NONE
-	select.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	select.add_item("Global (all scenes)")
-	select.add_item("This scene")
-	select.item_selected.connect(func(index: int) -> void:
-		scope = Scope.GLOBAL if index == 0 else Scope.THIS_SCENE
-	)
-	row.add_child(label, true)
-	row.add_child(select, true)
-	return row
-
-
 ## Raw-key hotkeys, shared by the root input shim (which runs before the
 ## game's UI) and the fallback _unhandled_input. Returns true when consumed.
 func handle_key(event: InputEvent) -> bool:
@@ -475,16 +474,18 @@ func handle_key(event: InputEvent) -> bool:
 			toggles.toggle_lighting()
 		KEY_K:
 			toggles.toggle_sky()
-		KEY_1, KEY_2, KEY_3, KEY_4:
-			var ids: Array[String] = effects.available_effects("ao")
-			var index: int = event.physical_keycode - KEY_1
-			if index >= 0 and index < ids.size():
-				effects.set_effect("ao", ids[index])
+		KEY_0, KEY_1, KEY_2, KEY_3, KEY_4, KEY_5, KEY_6, KEY_7, KEY_8, KEY_9:
+			var slot: int = event.physical_keycode - KEY_0
+			if event.ctrl_pressed or event.meta_pressed:
+				save_profile(slot)
+			else:
+				apply_profile(slot)
 		KEY_TAB:
-			var ids: Array[String] = effects.available_effects("ao")
-			if ids.size() > 0:
-				var index: int = ids.find(effects.get_effect("ao"))
-				effects.set_effect("ao", ids[(index + 1) % ids.size()])
+			var slots: Array[int] = autoload.profile_slots()
+			if not slots.is_empty():
+				var next: int = slots[(slots.find(active_profile) + 1) % slots.size()]
+				if next != active_profile:  # Tab never deselects.
+					apply_profile(next)
 		_:
 			return false  # Not ours: let the (paused) game's autoloads see it.
 	return true
@@ -562,6 +563,7 @@ func _toggle_fullscreen() -> void:
 func _on_value_changed(section: String, key: String, old: Variant, new: Variant) -> void:
 	if _applying_history or _clearing or old == null or old == new:
 		return
+	_leave_profile_if_unsaved()
 	history.record({"kind": "setting", "section": section, "key": key,
 		"old": old, "new": new})
 
@@ -572,7 +574,70 @@ func _on_selection_changed(family: String) -> void:
 	_effect_selection = now
 	if _applying_history or _clearing or old == null or old == now.get(family):
 		return
+	_leave_profile_if_unsaved()
 	history.record({"kind": "effect", "family": family, "old": old, "new": now[family]})
+
+
+func _on_feature_state_changed() -> void:
+	_leave_profile_if_unsaved()
+	_queue_save()
+
+
+## A change the selected profile won't get (Profile Autosave is off) means the
+## settings no longer match it, so it is deselected.
+func _leave_profile_if_unsaved() -> void:
+	if active_profile >= 0 and not profile_autosave():
+		_set_active_profile(-1)
+
+
+## Copies everything as it is now into profile `slot` and selects it
+## (Ctrl+number, Ctrl+click).
+func save_profile(slot: int) -> void:
+	autoload.save_profile(slot)
+	_set_active_profile(slot)
+	show_message("Saved to profile %d" % slot)
+
+
+## Switches to profile `slot` (number key, click). An empty slot becomes a new
+## profile holding the game's own settings. Like Clear All, this starts a
+## fresh undo history. The selected profile deselects instead, leaving the
+## settings as they are.
+func apply_profile(slot: int) -> void:
+	if slot == active_profile:
+		_set_active_profile(-1)
+		return
+	if not autoload.apply_profile(slot):
+		autoload.new_profile(slot)
+	history.clear()
+	_effect_selection = effects.serialize()
+	_set_active_profile(slot)
+	if panel != null:
+		panel.refresh_values()
+	_queue_save()
+
+
+## True when changes are also written to the selected profile.
+func profile_autosave() -> bool:
+	return bool(autoload.prefs.get_value("profile_autosave", true))
+
+
+func _set_active_profile(slot: int) -> void:
+	active_profile = slot
+	if panel != null:
+		panel.refresh_profiles()
+
+
+## Shows `text` for a moment in the lower third of the screen.
+func show_message(text: String) -> void:
+	if _message == null:
+		return
+	_message.text = text
+	_message.modulate.a = 1.0
+	if _message_tween != null:
+		_message_tween.kill()
+	_message_tween = _message.create_tween()
+	_message_tween.tween_interval(1.5)
+	_message_tween.tween_property(_message, "modulate:a", 0.0, 0.5)
 
 
 ## Takes back the last change (Ctrl+Z).
@@ -612,12 +677,13 @@ func _queue_save(_detail: Variant = null) -> void:
 
 func _save() -> void:
 	_save_queued = false
-	if not persist or effects == null or toggles == null \
-			or autoload.settings == null:
+	if effects == null or toggles == null or autoload.settings == null \
+			or autoload.store == null:
 		return
-	if autoload.store == null:
-		return
-	autoload.save_state(scope_section())
+	if persist:
+		autoload.save_state(scope_section())
+	if active_profile >= 0 and profile_autosave():
+		autoload.save_profile(active_profile)
 
 
 ## The config section the save scope writes to: [global] or this scene's.
@@ -627,23 +693,48 @@ func scope_section() -> String:
 	return GRTConfigStore.GLOBAL_SECTION
 
 
-## A readable name for the save scope, for the Clear All confirmation.
-func scope_description() -> String:
-	if scope == Scope.THIS_SCENE:
-		return "this scene (%s)" % scope_section()
-	return "all scenes (global)"
+## This scene's id for display: the scene file's name, or the id given to
+## apply_scene().
+func scene_label() -> String:
+	var section: String = autoload.scene_section()
+	return section.get_file() if section.begins_with("res://") else section
 
 
-## Clear All Settings: erases the saved tuning of the selected save scope
-## (only that one) and puts the game back to its own state, then re-applies
-## what is still saved for this scene. With persist off, only the live state
-## is reset.
-func clear_all_settings() -> void:
+## True when this scene has its own config section (a scene with no file and
+## no apply_scene() id saves into [global]).
+func has_scene_section() -> bool:
+	return autoload.scene_section() != GRTConfigStore.GLOBAL_SECTION
+
+
+## Clear: erases one config section ([global] or this scene's) and puts the
+## game back to its own state plus whatever is still saved. With autosave
+## off, only the live state is reset. Not undoable: starts a fresh history.
+func clear_section(section: String) -> void:
 	if _save_queued:
 		_save()
 	_clearing = true
-	autoload.clear_saved(scope_section(), persist)
+	autoload.clear_saved(section, persist)
 	_clearing = false
-	# Clear All is confirmed and not undoable: start a fresh history.
+	_after_clear()
+
+
+## Clear: erases profile `slot`; when it was selected, the game goes back to
+## what is saved for this scene.
+func clear_profile(slot: int) -> void:
+	if _save_queued:
+		_save()
+	_clearing = true
+	autoload.clear_profile(slot)
+	if slot == active_profile:
+		autoload.reload_saved()
+	_clearing = false
+	_after_clear()
+
+
+func _after_clear() -> void:
 	history.clear()
 	_effect_selection = effects.serialize()
+	# The live state no longer matches a profile.
+	_set_active_profile(-1)
+	if panel != null:
+		panel.refresh_values()

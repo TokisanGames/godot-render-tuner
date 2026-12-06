@@ -20,6 +20,7 @@ var _rd: RenderingDevice
 var _docked: bool = false
 
 
+
 func _ready() -> void:
 	add_theme_color_override("font_shadow_color", Color(0.0, 0.0, 0.0, 0.85))
 	add_theme_constant_override("shadow_offset_x", 1)

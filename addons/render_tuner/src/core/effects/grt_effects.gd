@@ -40,10 +40,6 @@ const ENABLE_FLAGS: Dictionary = {
 	"gi": {"ssil": "ssil_enabled", "sdfgi": "sdfgi_enabled"},
 }
 
-## The family the 1-4 number keys drive (the panel shows the hints only for
-## this one; other families are selected in the panel).
-const HOTKEY_FAMILY := "ao"
-
 ## Titles for the built-ins and the shipped modules; unknown ids fall back to
 ## the capitalized id (a dropped-in module directory named "myao" -> "Myao").
 const EFFECT_TITLES: Dictionary = {
