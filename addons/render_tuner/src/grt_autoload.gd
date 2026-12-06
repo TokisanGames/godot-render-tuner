@@ -333,11 +333,20 @@ func save_state(scope: String) -> void:
 	if store == null or settings == null or effects == null or toggles == null:
 		return
 	var data: Dictionary = settings.serialize()
-	data["effects"] = effects.serialize()
+	data["effects"] = effects.serialize(true)
 	data["scene"] = toggles.serialize()
 	var stored: Dictionary = store.load_settings(scope)
 	if stored.has("grt"):
 		data["grt"] = stored["grt"]
+	# Keep what GRT cannot see right now: a deleted module's or integration's
+	# settings, and those of nodes this scene does not have (VoxelGI, probes).
+	# Only Clear All removes them.
+	for source: String in stored:
+		if data.has(source) or source in ["effects", "scene", "grt", "ui"]:
+			continue
+		var provider: GRTSettingsProvider = settings.catalog.get_provider(source)
+		if provider == null or not provider.is_available() or not provider.has_target():
+			data[source] = stored[source]
 	if scope == GRTConfigStore.GLOBAL_SECTION:
 		data["ui"] = settings.ui_meta()
 	store.save_settings(scope, data)

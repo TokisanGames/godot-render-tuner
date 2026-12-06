@@ -74,6 +74,10 @@ var _user_modified: bool = false
 ## True while restore() applies a saved selection: boot must not look like a
 ## user edit (it would make a later save rewrite the saved selection).
 var _restoring: bool = false
+## family -> a saved selection whose module is not installed. Saved again
+## until another selection is made or Clear All, so deleting a module and
+## putting it back keeps its selection.
+var _missing: Dictionary = {}
 var _env: Environment
 ## Where active module effects live: the rendering camera's Compositor.
 var _compositor := GRTCompositorHost.new()
@@ -253,6 +257,7 @@ func set_effect(family: String, id: String) -> void:
 	_selected[family] = id
 	if not _restoring:
 		_user_modified = true
+		_missing.erase(family)
 	if not previous.is_empty() and previous.get("module") != null \
 			and is_instance_valid(previous["module"]):
 		_detach_module(previous["module"])
@@ -298,22 +303,28 @@ func _detach_module(module: CompositorEffect) -> void:
 # --- Persistence ------------------------------------------------------------
 
 
-## Snapshot of the per-family selection, for the ini's settings.effects dict.
-func serialize() -> Dictionary:
+## Snapshot of the per-family selection. With `keep_missing` (saving), a
+## saved selection whose module is not installed is written back instead.
+func serialize(keep_missing: bool = false) -> Dictionary:
 	var out: Dictionary = {}
 	for family: String in FAMILIES:
 		out[family] = _selected.get(family, "disabled")
+	if keep_missing:
+		out.merge(_missing, true)
 	return out
 
 
 ## Restores a saved selection. An id whose module is missing is ignored
-## (silently — the module may simply not be installed); the family keeps its
-## current selection, and the saved selection is not rewritten.
+## (the module may simply not be installed); the family keeps its current
+## selection, and the saved id is kept for the next save.
 func restore(data: Dictionary) -> void:
 	_restoring = true
 	_config_loaded = true
 	for family: String in data:
 		if _members.has(family) and _members[family].has(data[family]):
+			_missing.erase(family)
 			set_effect(family, data[family])
+		elif data[family] is String:
+			_missing[family] = data[family]
 	_restoring = false
 	state_restored.emit()
