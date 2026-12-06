@@ -238,7 +238,7 @@ func _create_ui_layer() -> void:
 	# The root can still be busy adding the scene's own children (add_child
 	# then fails with "Parent node is busy setting up children"), so queue the
 	# attachment and let _build_ui wait for it.
-	get_tree().root.add_child.call_deferred(_ui_layer)
+	get_tree().root.add_child.call_deferred(_ui_layer, true)
 
 
 ## Builds the panel, HUD and input shim into the root UI layer. Deferred from
@@ -310,12 +310,12 @@ func _wire_camera() -> void:
 
 
 func _build_scope_selector() -> HBoxContainer:
-	var row := HBoxContainer.new()
+	var row: HBoxContainer = GRTPanel.named(HBoxContainer.new(), "Save Scope")
 	row.add_theme_constant_override("separation", 8)
-	var label := Label.new()
+	var label: Label = GRTPanel.named(Label.new(), "Save Scope")
 	label.text = "Save scope"
 	label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	var select := OptionButton.new()
+	var select: OptionButton = GRTPanel.named(OptionButton.new(), "Save Scope")
 	select.focus_mode = Control.FOCUS_NONE
 	select.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	select.add_item("Global (all scenes)")

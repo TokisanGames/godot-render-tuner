@@ -60,6 +60,18 @@ var _row_states: Array[Dictionary] = []
 ## Modules referenced by the note when their directory is not installed.
 const KNOWN_MODULES: Array[String] = ["xegtao", "cortao"]
 
+## Node name suffix per control class: every node GRT builds is named
+## "<What><Type>" (SaveScopeHBox, GlowExpandButton) so the live tree is
+## readable in the remote inspector.
+const _TYPE_SUFFIX: Dictionary = {
+	"HBoxContainer": "HBox", "VBoxContainer": "VBox", "GridContainer": "Grid",
+	"MarginContainer": "Margin", "ScrollContainer": "Scroll",
+	"Label": "Label", "RichTextLabel": "Label", "Button": "Button",
+	"CheckButton": "Check", "OptionButton": "Option", "HSlider": "Slider",
+	"ColorPickerButton": "ColorPicker", "HSeparator": "Separator",
+	"ConfirmationDialog": "Dialog",
+}
+
 
 func _ready() -> void:
 	anchor_left = 1.0
@@ -75,28 +87,28 @@ func _ready() -> void:
 	# A row wider than the panel must push it left, never off the screen edge.
 	grow_horizontal = Control.GROW_DIRECTION_BEGIN
 
-	var margin := MarginContainer.new()
+	var margin: MarginContainer = named(MarginContainer.new(), "Panel")
 	margin.add_theme_constant_override("margin_left", 12)
 	margin.add_theme_constant_override("margin_right", 12)
 	margin.add_theme_constant_override("margin_top", 10)
 	margin.add_theme_constant_override("margin_bottom", 10)
 	add_child(margin, true)
 
-	var scroll := ScrollContainer.new()
+	var scroll: ScrollContainer = named(ScrollContainer.new(), "Panel")
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	margin.add_child(scroll, true)
 
-	_box = VBoxContainer.new()
+	_box = named(VBoxContainer.new(), "Panel")
 	_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_box.add_theme_constant_override("separation", 6)
 	scroll.add_child(_box, true)
 
 	# Title row: branding + close button (the button only works once
 	# setup_tuner() hands the panel its session).
-	_title_row = HBoxContainer.new()
+	_title_row = named(HBoxContainer.new(), "Title")
 	_title_row.add_theme_constant_override("separation", 8)
 	_box.add_child(_title_row, true)
-	_title_label = RichTextLabel.new()
+	_title_label = named(RichTextLabel.new(), "Title")
 	_title_label.bbcode_enabled = true
 	_title_label.text = "[b]Godot Render Tuner[/b]"
 	_title_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -104,7 +116,7 @@ func _ready() -> void:
 	_title_label.add_theme_font_size_override("normal_font_size", 16)
 	_title_label.add_theme_font_size_override("bold_font_size", 22)
 	_title_row.add_child(_title_label, true)
-	_close_button = Button.new()
+	_close_button = named(Button.new(), "Close")
 	_close_button.text = "X"
 	_close_button.focus_mode = Control.FOCUS_NONE
 	_close_button.tooltip_text = "Close GRT"
@@ -134,12 +146,12 @@ func setup(effects: GRTEffects, toggles: GRTSceneToggles, camera: Camera3D,
 
 	_add_separator()
 	var scene_content: VBoxContainer = _collapsible("Scene", true)
-	_scene_box = VBoxContainer.new()
+	_scene_box = named(VBoxContainer.new(), "SceneToggles")
 	_scene_box.add_theme_constant_override("separation", 4)
 	_build_scene_toggles()
 	scene_content.add_child(_scene_box, true)
 	_build_camera_controls(scene_content)
-	_light_box = VBoxContainer.new()
+	_light_box = named(VBoxContainer.new(), "Sun")
 	_light_box.add_theme_constant_override("separation", 4)
 	scene_content.add_child(_light_box, true)
 	_build_light_controls(_light_box)
@@ -176,7 +188,7 @@ func setup_tuner(tuner: GRTTuner) -> void:
 			refresh_hotkey_label()
 	)
 
-	var tuner_box := VBoxContainer.new()
+	var tuner_box: VBoxContainer = named(VBoxContainer.new(), "Tuner")
 	# The session options live in their own collapsible "Settings" group at
 	# the top of the panel (collapsed by default).
 	_sections_parent = tuner_box
@@ -202,14 +214,14 @@ func setup_tuner(tuner: GRTTuner) -> void:
 		func(on: bool) -> void: _prefs.set_value("overlay_in_export", on))
 	export_check.tooltip_text = "Allows the overlay hotkey to work in exported " \
 			+ "builds. Off by default for shipping."
-	_hotkey_button = Button.new()
+	_hotkey_button = named(Button.new(), "OverlayHotkey")
 	_hotkey_button.focus_mode = Control.FOCUS_NONE
 	_hotkey_button.tooltip_text = "Click, then press a key combo (e.g. Alt+`): " \
 			+ "it becomes the overlay hotkey. Esc cancels."
 	_hotkey_button.pressed.connect(func() -> void: _tuner.begin_hotkey_capture())
-	var hotkey_row := HBoxContainer.new()
+	var hotkey_row: HBoxContainer = named(HBoxContainer.new(), "OverlayHotkey")
 	hotkey_row.add_theme_constant_override("separation", 8)
-	var hotkey_label := Label.new()
+	var hotkey_label: Label = named(Label.new(), "OverlayHotkey")
 	hotkey_label.text = "Overlay hotkey"
 	hotkey_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	hotkey_row.add_child(hotkey_label, true)
@@ -221,7 +233,7 @@ func setup_tuner(tuner: GRTTuner) -> void:
 	add_extra_control(tuner_box)
 
 	# Keyboard commands, at the bottom of the panel.
-	var keys := Label.new()
+	var keys: Label = named(Label.new(), "KeyCommands")
 	keys.text = ("(%s) close · (F9) panel · (F12) HUD · (R)eset pose · "
 			+ "(Tab) cycle effects · Esc mouse") % _prefs.hotkey_label()
 	keys.add_theme_font_size_override("font_size", 11)
@@ -252,42 +264,65 @@ func add_extra_control(control: Control) -> void:
 	_box.move_child(control, 1)  # below the title, above all sections
 
 
-## Adds a collapsible accordion section: a flat header button that toggles the
-## content's visibility. Returns the content box to fill.
+## Adds a collapsible accordion section: "<Title>SectionVBox" holding a flat
+## header button that toggles the content's visibility and the content box.
+## Returns the content box to fill.
 func _collapsible(title: String, collapsed: bool = false) -> VBoxContainer:
-	var header := Button.new()
+	var section: VBoxContainer = named(VBoxContainer.new(), title + " Section")
+	section.add_theme_constant_override("separation", 4)
+	var header: Button = named(Button.new(), title + " Expand")
 	header.focus_mode = Control.FOCUS_NONE
 	header.flat = true
 	header.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	header.text = ("▸ " if collapsed else "▾ ") + title
-	var content := VBoxContainer.new()
+	var content: VBoxContainer = named(VBoxContainer.new(), title)
 	content.visible = not collapsed
 	content.add_theme_constant_override("separation", 4)
 	header.pressed.connect(func() -> void:
 		content.visible = not content.visible
 		header.text = ("▾ " if content.visible else "▸ ") + title
 	)
-	_sections_parent.add_child(header, true)
-	_sections_parent.add_child(content, true)
+	section.add_child(header, true)
+	section.add_child(content, true)
+	_sections_parent.add_child(section, true)
 	return content
+
+
+## Names `node` "<Base><Type>" from free text or a key ("Save scope" ->
+## "SaveScopeHBox", "light_energy" -> "LightEnergySlider"). Returns the node.
+static func named(node: Node, base: String) -> Node:
+	var words: PackedStringArray = base.replace("_", " ").replace("/", " ").split(" ", false)
+	var pascal: String = ""
+	for word: String in words:
+		var clean: String = ""
+		for c: String in word:
+			if (c >= "a" and c <= "z") or (c >= "A" and c <= "Z") or (c >= "0" and c <= "9"):
+				clean += c
+		if not clean.is_empty():
+			pascal += clean[0].to_upper() + clean.substr(1)
+	node.name = pascal + _TYPE_SUFFIX.get(node.get_class(), node.get_class())
+	return node
 
 
 # --- Build helpers ---------------------------------------------------------
 
 
 func _add_separator() -> HSeparator:
-	var sep := HSeparator.new()
+	var sep: HSeparator = named(HSeparator.new(), "Section")
 	sep.modulate = Color(1.0, 1.0, 1.0, 0.35)
 	_sections_parent.add_child(sep, true)
 	return sep
 
 
-func _add_row(parent: Container, label_text: String, control: Control, trailing: Control = null) -> HBoxContainer:
-	var row := HBoxContainer.new()
+func _add_row(parent: Container, label_text: String, control: Control,
+		trailing: Control = null, name_base: String = "") -> HBoxContainer:
+	var base: String = name_base if not name_base.is_empty() else label_text
+	var row: HBoxContainer = named(HBoxContainer.new(), base)
+	named(control, base)
 	row.add_theme_constant_override("separation", 8)
 	# A RichTextLabel so the row can switch to italics (BBCode [i]) while its
 	# value is off its default; it wraps long labels at its minimum width.
-	var label := RichTextLabel.new()
+	var label: RichTextLabel = named(RichTextLabel.new(), base)
 	label.bbcode_enabled = true
 	label.fit_content = true
 	label.scroll_active = false
@@ -315,6 +350,7 @@ func _add_row(parent: Container, label_text: String, control: Control, trailing:
 				button.button_pressed = not button.button_pressed
 		)
 	if trailing != null:
+		named(trailing, base + " Value")
 		trailing.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		row.add_child(trailing, true)
 	parent.add_child(row, true)
@@ -342,7 +378,8 @@ func _make_resettable(row: HBoxContainer, reset: Callable) -> void:
 ## engine work (buffer reallocation, cascade or pipeline rebuilds). Clicks on
 ## the track and wheel steps still apply immediately: they are single writes.
 func _slider_row(parent: Container, label_text: String, slider: HSlider,
-		on_change: Callable, reset: Callable, apply_on_release: bool = false) -> HBoxContainer:
+		on_change: Callable, reset: Callable, apply_on_release: bool = false,
+		name_base: String = "") -> HBoxContainer:
 	var value_label := Label.new()
 	value_label.add_theme_font_size_override("font_size", 12)
 	value_label.custom_minimum_size = Vector2(44.0, 0.0)
@@ -363,7 +400,7 @@ func _slider_row(parent: Container, label_text: String, slider: HSlider,
 	)
 	# The readout is updated together with the slider by row refreshers.
 	slider.set_meta("value_label", value_label)
-	var row: HBoxContainer = _add_row(parent, label_text, slider, value_label)
+	var row: HBoxContainer = _add_row(parent, label_text, slider, value_label, name_base)
 	_make_resettable(row, reset)
 	# While the mouse hovers a slider, the wheel adjusts it (and is consumed,
 	# so the panel doesn't scroll instead).
@@ -409,7 +446,7 @@ func _number(value: Variant, fallback: float) -> float:
 ## selecting also activates) plus the selected member's rows.
 func _build_family_section(box: VBoxContainer, meta: Dictionary) -> void:
 	_sections_parent = box
-	var grid := GridContainer.new()
+	var grid: GridContainer = named(GridContainer.new(), meta["id"] + " Members")
 	grid.columns = 2
 	var family: String = meta["family"]
 	# One group per selector: sharing one across sections would let a scope
@@ -419,7 +456,7 @@ func _build_family_section(box: VBoxContainer, meta: Dictionary) -> void:
 	var ids: Array[String] = _effects.available_effects(family)
 	for i: int in ids.size():
 		var id: String = ids[i]
-		var button := Button.new()
+		var button: Button = named(Button.new(), id)
 		# Number keys 1-4 drive one family (the tuner's binding); show the
 		# hints only there, so other families' buttons don't advertise dead keys.
 		var label: String = _effects.get_title(family, id)
@@ -438,10 +475,10 @@ func _build_family_section(box: VBoxContainer, meta: Dictionary) -> void:
 		grid.add_child(button, true)
 		buttons[id] = button
 	box.add_child(grid, true)
-	var rows_box := VBoxContainer.new()
+	var rows_box: VBoxContainer = named(VBoxContainer.new(), meta["id"] + " Rows")
 	rows_box.add_theme_constant_override("separation", 4)
 	box.add_child(rows_box, true)
-	var hint := Label.new()
+	var hint: Label = named(Label.new(), meta["id"] + " Hint")
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	hint.add_theme_font_size_override("font_size", 11)
 	hint.modulate = Color(1.0, 1.0, 1.0, 0.65)
@@ -460,14 +497,14 @@ func _build_section(box: VBoxContainer, meta: Dictionary) -> void:
 	var scopes: Array = meta["scopes"]
 	if scopes.size() > 1:
 		_sections_parent = box
-		var grid := GridContainer.new()
+		var grid: GridContainer = named(GridContainer.new(), section_id + " Scopes")
 		grid.columns = 2
 		# One group per selector: sharing one across sections would let a
 		# selection here deactivate another section's selector.
 		var group := ButtonGroup.new()
 		for scope: Dictionary in scopes:
 			var scope_id: String = scope["id"]
-			var button := Button.new()
+			var button: Button = named(Button.new(), scope_id)
 			button.text = scope["title"]
 			button.toggle_mode = true
 			button.button_group = group
@@ -480,14 +517,14 @@ func _build_section(box: VBoxContainer, meta: Dictionary) -> void:
 					_rebuild_scope_rows(section_id))
 			grid.add_child(button, true)
 		box.add_child(grid, true)
-		var rows_box := VBoxContainer.new()
+		var rows_box: VBoxContainer = named(VBoxContainer.new(), section_id + " Rows")
 		rows_box.add_theme_constant_override("separation", 4)
 		box.add_child(rows_box, true)
 		_scoped_rows[section_id] = {"rows_box": rows_box, "meta": meta}
 		_rebuild_scope_rows(section_id)
 		_sections_parent = _box
 		return
-	var rows_box := VBoxContainer.new()
+	var rows_box: VBoxContainer = named(VBoxContainer.new(), section_id + " Rows")
 	rows_box.add_theme_constant_override("separation", 4)
 	box.add_child(rows_box, true)
 	_render_scope_rows(rows_box, _visible_rows(meta, _settings.get_scope(section_id)))
@@ -528,7 +565,7 @@ func _render_scope_rows(parent: Container, rows: Array) -> void:
 		var exempt: bool = bool(row.get("gate_exempt", false))
 		if gated == null and bool(row.get("gate", false)):
 			# The gate row opens the gated block that follows it.
-			gated = VBoxContainer.new()
+			gated = named(VBoxContainer.new(), row["key"] + " Gated")
 			gated.add_theme_constant_override("separation", 4)
 			_render_gate(parent, gated, row)
 			parent.add_child(gated, true)
@@ -552,7 +589,7 @@ func _render_gate(parent: Container, gated: VBoxContainer, gate: Dictionary) -> 
 	check.toggled.connect(func(on: bool) -> void:
 		_settings.set_value(source, key, on)
 		gated.visible = on)
-	_add_row(parent, gate["label"], check)
+	_add_row(parent, gate["label"], check, null, key)
 	_register_refresher(check, func() -> void:
 		var on: bool = bool(_settings.get_value(source, key))
 		check.set_pressed_no_signal(on)
@@ -656,7 +693,7 @@ func _add_float_row(parent: Container, row: Dictionary) -> void:
 			slider.set_value_no_signal(_number(
 				_settings.get_value(source, key), slider.min_value))
 			_update_value_label(slider),
-		bool(row.get("apply_on_release", false)))
+		bool(row.get("apply_on_release", false)), key)
 	_track_setting_row(row_box, source, key)
 	_register_refresher(slider, func() -> void:
 		var value: Variant = _settings.get_value(source, key)
@@ -681,7 +718,7 @@ func _add_int_row(parent: Container, row: Dictionary) -> void:
 			slider.set_value_no_signal(_number(
 				_settings.get_value(source, key), slider.min_value))
 			_update_value_label(slider),
-		bool(row.get("apply_on_release", false)))
+		bool(row.get("apply_on_release", false)), key)
 	_track_setting_row(row_box, source, key)
 	_register_refresher(slider, func() -> void:
 		var value: Variant = _settings.get_value(source, key)
@@ -698,7 +735,7 @@ func _add_bool_row(parent: Container, row: Dictionary) -> void:
 	check.toggled.connect(func(on: bool) -> void:
 		_settings.set_value(source, key, on)
 	)
-	var row_box: HBoxContainer = _add_row(parent, row["label"], check)
+	var row_box: HBoxContainer = _add_row(parent, row["label"], check, null, key)
 	_track_setting_row(row_box, source, key)
 	_register_refresher(check, func() -> void:
 		check.set_pressed_no_signal(bool(_settings.get_value(source, key))))
@@ -716,7 +753,7 @@ func _add_color_row(parent: Container, row: Dictionary) -> void:
 	picker.color_changed.connect(func(color: Color) -> void:
 		_settings.set_value(source, key, color)
 	)
-	var row_box: HBoxContainer = _add_row(parent, row["label"], picker)
+	var row_box: HBoxContainer = _add_row(parent, row["label"], picker, null, key)
 	_track_setting_row(row_box, source, key)
 	_make_resettable(row_box, func() -> void:
 		_settings.reset(source, key)
@@ -751,7 +788,7 @@ func _add_enum_row(parent: Container, row: Dictionary) -> void:
 	select.item_selected.connect(func(index: int) -> void:
 		_settings.set_value(source, key, values[index])
 	)
-	var row_box: HBoxContainer = _add_row(parent, row["label"], select)
+	var row_box: HBoxContainer = _add_row(parent, row["label"], select, null, key)
 	_track_setting_row(row_box, source, key)
 	_make_resettable(row_box, func() -> void:
 		_settings.reset(source, key)
@@ -766,7 +803,7 @@ func _add_enum_row(parent: Container, row: Dictionary) -> void:
 
 ## Restart-required entries note (multi-bounce AO and future project rows).
 func _add_restart_note(parent: Container) -> void:
-	var note := Label.new()
+	var note: Label = named(Label.new(), "Restart Note")
 	note.text = "Project setting: applied on the next engine restart."
 	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	note.add_theme_font_size_override("font_size", 11)
@@ -809,7 +846,7 @@ func _rebuild_family_rows(state: Dictionary) -> void:
 	GRTLog.debug("family rows rebuild: section=%s selected=%s rows=%d"
 			% [state["meta"]["id"], selected, rows.size()])
 	if rows.is_empty():
-		var note := Label.new()
+		var note: Label = named(Label.new(), "No Parameters")
 		note.text = "No parameters for this effect."
 		note.add_theme_font_size_override("font_size", 12)
 		note.modulate = Color(1.0, 1.0, 1.0, 0.6)
@@ -940,7 +977,7 @@ func _build_module_note() -> void:
 			missing.append(_effects.get_title("ao", id))
 	if missing.is_empty():
 		return
-	var note := Label.new()
+	var note: Label = named(Label.new(), "Missing Modules")
 	var text: String = "Modules not installed: "
 	for i: int in missing.size():
 		if i > 0:
