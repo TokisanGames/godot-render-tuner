@@ -59,6 +59,9 @@ var _persistent_rows: bool = false
 ## Every rendered setting row: {source, key, label: RichTextLabel}. Drives the
 ## italic "not at its default" label.
 var _row_states: Array[Dictionary] = []
+## Schema section headers: section id -> {header: Button, meta}. A header is
+## italic while any of its section's rows is off its default.
+var _section_headers: Dictionary = {}
 
 ## Modules referenced by the note when their directory is not installed.
 const KNOWN_MODULES: Array[String] = ["xegtao", "cortao"]
@@ -167,12 +170,14 @@ func setup(effects: GRTEffects, toggles: GRTSceneToggles, camera: Camera3D,
 			continue
 		_add_separator()
 		var box: VBoxContainer = _collapsible(meta["name"], true)
+		_section_headers[meta["id"]] = {"header": box.get_parent().get_child(0), "meta": meta}
 		if not meta["family"].is_empty():
 			_build_family_section(box, meta)
 		else:
 			_build_section(box, meta)
 	_persistent_rows = false
 	_build_module_note()
+	_update_section_headers()
 
 
 ## Hands the panel its session: brands the title with the autoload version,
@@ -678,6 +683,36 @@ func _update_row_states() -> void:
 		return is_instance_valid(state["label"]))
 	for state: Dictionary in _row_states:
 		_update_row_state(state)
+	_update_section_headers()
+
+
+## Italic section headers: a section reads italic while any row it holds is
+## off its default — rows in every sub-scope (tab) count, in a family section
+## only the selected member's.
+func _update_section_headers() -> void:
+	var italics: Font = get_theme_font("italics_font", "RichTextLabel")
+	for section_id: String in _section_headers:
+		var entry: Dictionary = _section_headers[section_id]
+		var header: Button = entry["header"]
+		if not is_instance_valid(header):
+			continue
+		if _section_modified(entry["meta"]):
+			header.add_theme_font_override("font", italics)
+		else:
+			header.remove_theme_font_override("font")
+
+
+func _section_modified(meta: Dictionary) -> bool:
+	var family: String = meta["family"]
+	var selected: String = _effects.get_effect(family) if not family.is_empty() else ""
+	for row: Dictionary in _settings.get_rows(meta["id"]):
+		if _settings.row_hidden(row):
+			continue
+		if not family.is_empty() and row.get("effect", "") != selected:
+			continue
+		if _settings.is_modified(row["source"], row["key"]):
+			return true
+	return false
 
 
 ## The label turns italic while the value differs from the default a label
@@ -855,6 +890,7 @@ func _on_family_selection_changed(family: String) -> void:
 		var hint_label: Label = state["hint"]
 		hint_label.text = hint
 		hint_label.visible = not hint.is_empty()
+	_update_section_headers()
 
 
 ## The selected member's rows: rows owned by that effect (built-in SSAO's
