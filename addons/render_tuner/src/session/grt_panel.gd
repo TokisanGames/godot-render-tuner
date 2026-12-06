@@ -209,7 +209,7 @@ func setup_tuner(tuner: GRTTuner) -> void:
 			_prefs.set_value("persist", on))
 	persist_check.tooltip_text = "When off, changes last only for this session " \
 			+ "(testing) and nothing is written to grt_config.ini."
-	var export_check: CheckButton = _toggle_row(settings_content, "Overlay in exported game",
+	var export_check: CheckButton = _toggle_row(settings_content, "Export GRT",
 		func() -> bool: return bool(_prefs.get_value("overlay_in_export", false)),
 		func(on: bool) -> void: _prefs.set_value("overlay_in_export", on))
 	export_check.tooltip_text = "Allows the overlay hotkey to work in exported " \
