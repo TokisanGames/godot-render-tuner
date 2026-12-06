@@ -83,6 +83,15 @@ func save_settings(scope: String, settings: Dictionary) -> void:
 	save()
 
 
+## Removes a whole section (a scene's saved tuning) and writes the file.
+func erase_section(section: String) -> void:
+	if not _config.has_section(section):
+		return
+	_config.erase_section(section)
+	_dirty = true
+	save()
+
+
 func reload() -> void:
 	_config = ConfigFile.new()
 	_dirty = false

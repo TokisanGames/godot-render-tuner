@@ -340,6 +340,42 @@ func save_state(scope: String) -> void:
 	store.save_settings(scope, data)
 
 
+## Clears the saved tuning in config section `scope` ([global] or a scene's
+## section): the stored settings are erased (with `write`; the overlay's own
+## preferences and the global layout stay), every setting, effect selection
+## and scene toggle goes back to the game's starting state, and whatever is
+## still saved for this scene is applied again (the [global] settings after a
+## scene's were cleared, the scene's after [global] was).
+func clear_saved(scope: String, write: bool = true) -> void:
+	if settings == null or effects == null or toggles == null:
+		return
+	if write and store != null:
+		var stored: Dictionary = store.load_settings(scope)
+		var kept: Dictionary = {}
+		for key: String in ["grt", "ui"]:
+			if stored.has(key):
+				kept[key] = stored[key]
+		if kept.is_empty():
+			store.erase_section(scope)
+		else:
+			store.save_settings(scope, kept)
+	settings.clear_all()
+	# The game's own effect selection: whichever built-in member its
+	# environment had enabled when GRT first saw it.
+	var selection: Dictionary = {}
+	for family: String in GRTEffects.FAMILIES:
+		var flags: Dictionary = GRTEffects.ENABLE_FLAGS.get(family, {})
+		var selected: String = "disabled"
+		for member: String in flags:
+			if bool(settings.get_baseline("environment", flags[member])):
+				selected = member
+				break
+		selection[family] = selected
+	effects.restore(selection)
+	toggles.restore({"textures_off": false, "lighting_off": false, "sky_off": false})
+	_apply_for_scene(get_tree().current_scene, true)
+
+
 ## Public API for games with their own level loader (levels added under a
 ## persistent main scene, so current_scene never changes). Call it once the
 ## level is in the tree:

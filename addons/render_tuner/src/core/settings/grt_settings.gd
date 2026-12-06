@@ -187,6 +187,28 @@ func clear(section: String, key: String) -> void:
 		settings_changed.emit()
 
 
+## Drops every change: each key whose value differs from its starting value
+## (or that has an override) gets the starting value back. Selector-owned,
+## live-only and integration-driven keys are left alone. Silent like
+## restore(); emits state_restored once so the panel re-reads.
+func clear_all() -> void:
+	_restoring = true
+	for provider: GRTSettingsProvider in catalog.providers():
+		if not provider.has_target() or not provider.has_baseline():
+			continue
+		for entry: Dictionary in provider.schema:
+			if _skips_persistence(provider.section, entry):
+				continue
+			var key: String = entry["key"]
+			var start: Variant = provider.get_baseline(key)
+			var value: Variant = get_value(provider.section, key)
+			if has_override(provider.section, key) \
+					or (start != null and value != null and not _same(value, start)):
+				clear(provider.section, key)
+	_restoring = false
+	state_restored.emit()
+
+
 ## True when the key's current value is not known: the engine has no getter
 ## for it and nothing has set it this session (the game may have changed it
 ## at runtime, so the seeded project value is only a guess).

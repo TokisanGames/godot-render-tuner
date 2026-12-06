@@ -69,6 +69,9 @@ var _input_shim: GRTInputShim
 ## `_exit_tree` restore the host state (a quit tears the whole tree down and
 ## the parents are busy mid-removal — nothing to restore, writes to flush).
 var _closing: bool = false
+## True while Clear All runs: its resets and re-applies must not be saved
+## back into the section that was just cleared.
+var _clearing: bool = false
 
 
 func _ready() -> void:
@@ -441,7 +444,7 @@ func _toggle_fullscreen() -> void:
 ## arg so it can hang on signals with and without a parameter — the effects'
 ## selection_changed passes the family string, others pass nothing.)
 func _queue_save(_detail: Variant = null) -> void:
-	if _save_queued:
+	if _save_queued or _clearing:
 		return
 	_save_queued = true
 	_save.call_deferred()
@@ -454,7 +457,30 @@ func _save() -> void:
 		return
 	if autoload.store == null:
 		return
-	var section: String = GRTConfigStore.GLOBAL_SECTION
+	autoload.save_state(scope_section())
+
+
+## The config section the save scope writes to: [global] or this scene's.
+func scope_section() -> String:
 	if scope == Scope.THIS_SCENE:
-		section = autoload.scene_section()
-	autoload.save_state(section)
+		return autoload.scene_section()
+	return GRTConfigStore.GLOBAL_SECTION
+
+
+## A readable name for the save scope, for the Clear All confirmation.
+func scope_description() -> String:
+	if scope == Scope.THIS_SCENE:
+		return "this scene (%s)" % scope_section()
+	return "all scenes (global)"
+
+
+## Clear All Settings: erases the saved tuning of the selected save scope
+## (only that one) and puts the game back to its own state, then re-applies
+## what is still saved for this scene. With persist off, only the live state
+## is reset.
+func clear_all_settings() -> void:
+	if _save_queued:
+		_save()
+	_clearing = true
+	autoload.clear_saved(scope_section(), persist)
+	_clearing = false

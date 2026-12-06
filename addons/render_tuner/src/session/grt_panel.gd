@@ -39,6 +39,9 @@ var _sun_elevation: HSlider
 var _title_row: HBoxContainer
 var _title_label: RichTextLabel
 var _close_button: Button
+## "!" Clear All GRT Settings button and its confirmation.
+var _clear_all_button: Button
+var _clear_all_dialog: ConfirmationDialog
 ## The tuner session this panel belongs to (set via setup_tuner()).
 var _tuner: GRTTuner
 var _hotkey_button: Button
@@ -181,6 +184,7 @@ func setup_tuner(tuner: GRTTuner) -> void:
 	_prefs = tuner.autoload.prefs
 	_title_label.text += "   v" + _tuner.autoload.version
 	_close_button.visible = true
+	_build_clear_all()
 	# The hotkey button follows preference changes (e.g. a programmatic
 	# rebind); the key and its modifiers arrive as separate writes.
 	_prefs.prefs_changed.connect(func(key: String) -> void:
@@ -240,6 +244,30 @@ func setup_tuner(tuner: GRTTuner) -> void:
 	keys.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	keys.modulate = Color(1.0, 1.0, 1.0, 0.65)
 	_box.add_child(keys, true)
+
+
+## The "!" button left of the close X: asks for confirmation, then clears the
+## saved settings of the selected save scope (global or this scene).
+func _build_clear_all() -> void:
+	_clear_all_button = named(Button.new(), "Clear All")
+	_clear_all_button.text = "!"
+	_clear_all_button.focus_mode = Control.FOCUS_NONE
+	_clear_all_button.tooltip_text = "Clear All GRT Settings"
+	_title_row.add_child(_clear_all_button, true)
+	_title_row.move_child(_clear_all_button, _close_button.get_index())
+	_clear_all_dialog = named(ConfirmationDialog.new(), "Clear All")
+	_clear_all_dialog.title = "Clear All GRT Settings"
+	_clear_all_dialog.ok_button_text = "Clear"
+	_clear_all_dialog.theme = theme
+	_clear_all_dialog.confirmed.connect(func() -> void:
+		if _tuner != null:
+			_tuner.clear_all_settings())
+	add_child(_clear_all_dialog, true)
+	_clear_all_button.pressed.connect(func() -> void:
+		_clear_all_dialog.dialog_text = ("Reset all GRT settings saved for %s?\n\n"
+				+ "GRT's changes are removed and every setting goes back to\n"
+				+ "the game's own value. This cannot be undone.") % _tuner.scope_description()
+		_clear_all_dialog.popup_centered())
 
 
 ## Updates the hotkey button's label from the stored binding.
