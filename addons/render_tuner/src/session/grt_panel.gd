@@ -75,8 +75,12 @@ const _TYPE_SUFFIX: Dictionary = {
 	"Label": "Label", "RichTextLabel": "Label", "Button": "Button",
 	"CheckButton": "Check", "OptionButton": "Option", "HSlider": "Slider",
 	"ColorPickerButton": "ColorPicker", "HSeparator": "Separator",
-	"ConfirmationDialog": "Dialog",
+	"ConfirmationDialog": "Dialog", "PanelContainer": "Panel",
+	"VSeparator": "Separator",
 }
+
+## Font size of the selector buttons (mode strips and tabs).
+const SELECTOR_FONT_SIZE := 13
 
 
 func _ready() -> void:
@@ -489,9 +493,15 @@ func _number(value: Variant, fallback: float) -> float:
 ## selecting also activates) plus the selected member's rows.
 func _build_family_section(box: VBoxContainer, meta: Dictionary) -> void:
 	_sections_parent = box
-	var grid: GridContainer = named(GridContainer.new(), meta["id"] + " Members")
-	grid.columns = 2
 	var family: String = meta["family"]
+	# A mode strip, not tabs: exactly one member is active, so the members sit
+	# in one rounded bar with the active one filled in
+	# ( None | SSAO (built-in) | CORTAO | [XeGTAO] ).
+	var strip: PanelContainer = named(PanelContainer.new(), meta["id"] + " Modes")
+	strip.add_theme_stylebox_override("panel", _strip_style())
+	var row: HBoxContainer = named(HBoxContainer.new(), meta["id"] + " Modes")
+	row.add_theme_constant_override("separation", 0)
+	strip.add_child(row, true)
 	# One group per selector: sharing one across sections would let a scope
 	# switch in one section deactivate another section's selection.
 	var group := ButtonGroup.new()
@@ -499,25 +509,29 @@ func _build_family_section(box: VBoxContainer, meta: Dictionary) -> void:
 	var ids: Array[String] = _effects.available_effects(family)
 	for i: int in ids.size():
 		var id: String = ids[i]
+		if i > 0:
+			var divider: VSeparator = named(VSeparator.new(), id + " Mode")
+			divider.modulate = Color(1.0, 1.0, 1.0, 0.25)
+			row.add_child(divider, true)
 		var button: Button = named(Button.new(), id)
-		# Number keys 1-4 drive one family (the tuner's binding); show the
-		# hints only there, so other families' buttons don't advertise dead keys.
-		var label: String = _effects.get_title(family, id)
+		button.text = "None" if id == "disabled" else _effects.get_title(family, id)
+		# Number keys 1-4 drive one family (the tuner's binding): the key is
+		# in the tooltip there, so other families don't advertise dead keys.
 		if family == GRTEffects.HOTKEY_FAMILY and i < 4:
-			label = "(%d) %s" % [i + 1, label]
-		button.text = label
+			button.tooltip_text = "Key %d" % (i + 1)
 		button.toggle_mode = true
 		button.button_group = group
 		button.focus_mode = Control.FOCUS_NONE
 		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		_style_mode_button(button)
 		# toggled (not pressed) so programmatic selection also routes here;
 		# the ButtonGroup's deactivation of the old member passes on: false.
 		button.toggled.connect(func(on: bool) -> void:
 			if on:
 				_effects.set_effect(family, id))
-		grid.add_child(button, true)
+		row.add_child(button, true)
 		buttons[id] = button
-	box.add_child(grid, true)
+	box.add_child(strip, true)
 	var rows_box: VBoxContainer = named(VBoxContainer.new(), meta["id"] + " Rows")
 	rows_box.add_theme_constant_override("separation", 4)
 	box.add_child(rows_box, true)
@@ -530,6 +544,49 @@ func _build_family_section(box: VBoxContainer, meta: Dictionary) -> void:
 		"buttons": buttons, "hint": hint}
 	_sections_parent = _box
 	_on_family_selection_changed(family)
+
+
+## The mode strip's rounded frame.
+static func _strip_style() -> StyleBoxFlat:
+	var style := StyleBoxFlat.new()
+	style.bg_color = Color(0.0, 0.0, 0.0, 0.35)
+	style.border_color = Color(1.0, 1.0, 1.0, 0.25)
+	style.set_border_width_all(1)
+	style.set_corner_radius_all(6)
+	style.set_content_margin_all(2.0)
+	return style
+
+
+## Mode strip buttons: flat text, the active member a filled pill.
+static func _style_mode_button(button: Button) -> void:
+	var empty := StyleBoxEmpty.new()
+	empty.content_margin_left = 6.0
+	empty.content_margin_right = 6.0
+	empty.content_margin_top = 3.0
+	empty.content_margin_bottom = 3.0
+	var hover: StyleBoxFlat = _pill(Color(1.0, 1.0, 1.0, 0.08))
+	var active: StyleBoxFlat = _pill(Color(0.26, 0.48, 0.85, 0.9))
+	button.add_theme_stylebox_override("normal", empty)
+	button.add_theme_stylebox_override("hover", hover)
+	button.add_theme_stylebox_override("pressed", active)
+	button.add_theme_stylebox_override("hover_pressed", active)
+	button.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+	button.add_theme_color_override("font_color", Color(1.0, 1.0, 1.0, 0.7))
+	button.add_theme_color_override("font_hover_color", Color.WHITE)
+	button.add_theme_color_override("font_pressed_color", Color.WHITE)
+	button.add_theme_color_override("font_hover_pressed_color", Color.WHITE)
+	button.add_theme_font_size_override("font_size", SELECTOR_FONT_SIZE)
+
+
+static func _pill(color: Color) -> StyleBoxFlat:
+	var style := StyleBoxFlat.new()
+	style.bg_color = color
+	style.set_corner_radius_all(4)
+	style.content_margin_left = 6.0
+	style.content_margin_right = 6.0
+	style.content_margin_top = 3.0
+	style.content_margin_bottom = 3.0
+	return style
 
 
 ## A plain section: sub-scopes (when the interface declared more than one)
@@ -548,6 +605,7 @@ func _build_section(box: VBoxContainer, meta: Dictionary) -> void:
 		for scope: Dictionary in scopes:
 			var scope_id: String = scope["id"]
 			var button: Button = named(Button.new(), scope_id)
+			button.add_theme_font_size_override("font_size", SELECTOR_FONT_SIZE)
 			button.text = scope["title"]
 			button.toggle_mode = true
 			button.button_group = group
