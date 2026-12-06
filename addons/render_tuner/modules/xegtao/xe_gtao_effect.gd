@@ -421,6 +421,11 @@ const AO_SCHEMA := [
 ]
 
 
+## The GRT section this effect is an option of: Ambient Occlusion.
+func get_section() -> String:
+	return "ao"
+
+
 func get_schema() -> Array:
 	return AO_SCHEMA
 

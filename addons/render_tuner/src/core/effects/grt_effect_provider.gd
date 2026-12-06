@@ -71,6 +71,6 @@ func section_contributions() -> Array:
 			row["label"] = GRTSchemaBuilder.derive_label(entry["key"], [effect_id + "_"], {})
 		rows.append(row)
 	return [{
-		"section": {"id": "ao"} if family == "ao" else {"id": family},
+		"section": {"id": family},
 		"scope": effect_id, "rows": rows,
 	}]

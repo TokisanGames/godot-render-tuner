@@ -4,8 +4,8 @@ extends Node
 ## "gi" later — and each family holds selectable members: the built-ins
 ## ("disabled", "ssao") plus one per discovered module under
 ## res://addons/render_tuner/modules/ (a directory whose script extends
-## CompositorEffect and speaks the schema/apply_setting contract; modules are
-## optional and deletable).
+## CompositorEffect and speaks the schema/apply_setting contract, joining the
+## family its get_section() returns; modules are optional and deletable).
 ##
 ## Every discovered module gets a settings interface registered in the catalog
 ## (source section = the module's id), so its tuning is readable, editable and
@@ -95,7 +95,8 @@ func _add_builtin(family: String, id: String) -> void:
 
 
 ## Probes MODULES_DIR: one member per subdirectory whose .gd script extends
-## CompositorEffect and speaks the settings contract. Registers each module's
+## CompositorEffect and speaks the settings contract, added to the family its
+## get_section() names. Registers each module's
 ## settings interface so its tuning survives selection switches and module
 ## state resets between runs.
 func _discover_modules() -> void:
@@ -103,15 +104,21 @@ func _discover_modules() -> void:
 		return
 	var dirs: PackedStringArray = DirAccess.get_directories_at(MODULES_DIR)
 	for dir_name: String in dirs:
-		if _members["ao"].has(dir_name):
-			continue
 		var module: CompositorEffect = _load_module(MODULES_DIR + "/" + dir_name)
 		if module == null:
 			continue
+		# The module names the section it is an option of: "ao" or "gi".
+		var family: String = String(module.get_section()) 				if module.has_method("get_section") else ""
+		if not FAMILIES.has(family):
+			push_warning("GRT: module %s skipped: get_section() must return one of %s"
+					% [dir_name, FAMILIES])
+			continue
+		if _members[family].has(dir_name):
+			continue
 		var title: String = EFFECT_TITLES.get(dir_name, dir_name.capitalize())
-		_members["ao"][dir_name] = {"title": title, "module": module,
-			"provider": GRTModuleEffectProvider.new(module, "ao", dir_name, title)}
-		settings.register_provider(_members["ao"][dir_name]["provider"])
+		_members[family][dir_name] = {"title": title, "module": module,
+			"provider": GRTModuleEffectProvider.new(module, family, dir_name, title)}
+		settings.register_provider(_members[family][dir_name]["provider"])
 
 
 ## Loads the first CompositorEffect script in `dir` (not recursive).
