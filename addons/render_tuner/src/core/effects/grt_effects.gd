@@ -1,11 +1,12 @@
 class_name GRTEffects
 extends Node
-## Owns effect-family selection. Families are the unit of choice — "ao" today,
-## "gi" later — and each family holds selectable members: the built-ins
+## Owns effect-family selection. Families are the unit of choice — "ao",
+## "gi", or a section a module names — and each family holds selectable members: the built-ins
 ## ("disabled", "ssao") plus one per discovered module under
 ## res://addons/render_tuner/src/modules/ (a directory whose script extends
 ## CompositorEffect and speaks the schema/apply_setting contract, joining the
-## family its get_section() returns; modules are optional and deletable).
+## family whose section name its get_section() returns; modules are optional
+## and deletable).
 ##
 ## Every discovered module gets a settings interface registered in the catalog
 ## (source section = the module's id), so its tuning is readable, editable and
@@ -25,7 +26,8 @@ signal selection_changed(family: String)
 ## Emitted once after restore() applied a saved selection, so UI can re-read.
 signal state_restored
 
-const FAMILIES: Array[String] = ["ao", "gi"]
+## The built-in families. Modules may add more: see _family_for().
+const BUILTIN_FAMILIES: Array[String] = ["ao", "gi"]
 const MODULES_DIR := "res://addons/render_tuner/src/modules"
 
 ## Built-in members' environment enable flags: family -> member id -> the
@@ -54,6 +56,10 @@ const EFFECT_TITLES: Dictionary = {
 }
 
 var settings: GRTSettings
+## Every family, built-ins first, then those modules added.
+var _families: Array[String] = []
+## family -> its panel section's name ("Ambient Occlusion").
+var _family_names: Dictionary = {}
 
 ## family -> member records: id -> {title, module, provider?}. Built-ins have
 ## no module; modules carry their CompositorEffect instance and their settings
@@ -84,7 +90,9 @@ var _compositor := GRTCompositorHost.new()
 
 
 func _ready() -> void:
-	for family: String in FAMILIES:
+	for family: String in BUILTIN_FAMILIES:
+		_families.append(family)
+		_family_names[family] = GRTLayout.SECTIONS[family]["name"]
 		_members[family] = {}
 		_selected[family] = "disabled"
 		_add_builtin(family, "disabled")
@@ -99,8 +107,8 @@ func _add_builtin(family: String, id: String) -> void:
 
 
 ## Probes MODULES_DIR: one member per subdirectory whose .gd script extends
-## CompositorEffect and speaks the settings contract, added to the family its
-## get_section() names. Registers each module's
+## CompositorEffect and speaks the settings contract, added to the family whose
+## section get_section() names (a new family for a new name). Registers each module's
 ## settings interface so its tuning survives selection switches and module
 ## state resets between runs.
 func _discover_modules() -> void:
@@ -111,18 +119,38 @@ func _discover_modules() -> void:
 		var module: CompositorEffect = _load_module(MODULES_DIR + "/" + dir_name)
 		if module == null:
 			continue
-		# The module names the section it is an option of: "ao" or "gi".
-		var family: String = String(module.get_section()) 				if module.has_method("get_section") else ""
-		if not FAMILIES.has(family):
-			push_warning("GRT: module %s skipped: get_section() must return one of %s"
-					% [dir_name, FAMILIES])
+		# The module names the panel section it is an option in.
+		var section_name: String = str(module.get_section()).strip_edges() \
+				if module.has_method("get_section") else ""
+		if section_name.is_empty():
+			push_warning("GRT: module %s skipped: it needs get_section() -> String, "
+					% dir_name + "e.g. \"Ambient Occlusion\"")
 			continue
+		var family: String = _family_for(section_name)
 		if _members[family].has(dir_name):
 			continue
 		var title: String = EFFECT_TITLES.get(dir_name, dir_name.capitalize())
 		_members[family][dir_name] = {"title": title, "module": module,
-			"provider": GRTModuleEffectProvider.new(module, family, dir_name, title)}
+			"provider": GRTModuleEffectProvider.new(module, family, dir_name, title,
+				_family_names[family])}
 		settings.register_provider(_members[family][dir_name]["provider"])
+
+
+## The family whose section is called `section_name` (case ignored), created
+## with a "None" member when no built-in or earlier module uses that name.
+func _family_for(section_name: String) -> String:
+	for family: String in _families:
+		if _family_names[family].to_lower() == section_name.to_lower():
+			return family
+	var family: String = section_name.to_snake_case()
+	while _members.has(family):
+		family += "_"
+	_families.append(family)
+	_family_names[family] = section_name
+	_members[family] = {}
+	_selected[family] = "disabled"
+	_add_builtin(family, "disabled")
+	return family
 
 
 ## Loads the first CompositorEffect script in `dir` (not recursive).
@@ -162,7 +190,7 @@ func configure(env: Environment, camera: Camera3D) -> void:
 		# environment through the settings facade's own replay). A host that
 		# swaps its environment before anything is restored or edited keeps
 		# the replacement as-is — adoption re-reads it below.
-		for family: String in FAMILIES:
+		for family: String in _families:
 			_apply_enable_flags(family)
 
 
@@ -180,7 +208,7 @@ func _adopt_environment_state() -> void:
 	_adopted_env = _env
 	if _env == null:
 		return
-	for family: String in FAMILIES:
+	for family: String in _families:
 		var flags: Dictionary = ENABLE_FLAGS.get(family, {})
 		var selected: String = "disabled"
 		for member_id: String in flags:
@@ -206,6 +234,11 @@ func _apply_enable_flags(family: String) -> void:
 
 
 # --- Family selection API ---------------------------------------------------
+
+
+## Every effect family (each is one panel section with a mode strip).
+func families() -> Array[String]:
+	return _families
 
 
 func get_effect(family: String) -> String:
@@ -307,7 +340,7 @@ func _detach_module(module: CompositorEffect) -> void:
 ## saved selection whose module is not installed is written back instead.
 func serialize(keep_missing: bool = false) -> Dictionary:
 	var out: Dictionary = {}
-	for family: String in FAMILIES:
+	for family: String in _families:
 		out[family] = _selected.get(family, "disabled")
 	if keep_missing:
 		out.merge(_missing, true)

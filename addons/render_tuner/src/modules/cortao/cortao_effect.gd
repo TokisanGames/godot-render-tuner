@@ -188,9 +188,9 @@ const AO_SCHEMA := [
 ]
 
 
-## The GRT section this effect is an option of: Ambient Occlusion.
+## The GRT panel section this effect is an option in.
 func get_section() -> String:
-	return "ao"
+	return "Ambient Occlusion"
 
 
 func get_schema() -> Array:

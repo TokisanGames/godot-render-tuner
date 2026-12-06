@@ -375,7 +375,7 @@ func clear_saved(scope: String, write: bool = true) -> void:
 	# The game's own effect selection: whichever built-in member its
 	# environment had enabled when GRT first saw it.
 	var selection: Dictionary = {}
-	for family: String in GRTEffects.FAMILIES:
+	for family: String in effects.families():
 		var flags: Dictionary = GRTEffects.ENABLE_FLAGS.get(family, {})
 		var selected: String = "disabled"
 		for member: String in flags:

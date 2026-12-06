@@ -20,12 +20,15 @@ var module: CompositorEffect
 var effect_id: String = ""
 var effect_title: String = ""
 var family: String = ""
+## The family section's display name (the module's get_section()).
+var family_name: String = ""
 
 
 func _init(instance: CompositorEffect, member_family: String, member_id: String,
-		member_title: String) -> void:
+		member_title: String, section_name: String = "") -> void:
 	module = instance
 	family = member_family
+	family_name = section_name
 	effect_id = member_id
 	effect_title = member_title
 	section = member_id
@@ -71,6 +74,6 @@ func section_contributions() -> Array:
 			row["label"] = GRTSchemaBuilder.derive_label(entry["key"], [effect_id + "_"], {})
 		rows.append(row)
 	return [{
-		"section": {"id": family},
+		"section": {"id": family, "name": family_name, "family": family},
 		"scope": effect_id, "rows": rows,
 	}]
