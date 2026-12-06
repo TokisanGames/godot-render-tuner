@@ -3,7 +3,7 @@ extends Node
 ## Owns effect-family selection. Families are the unit of choice — "ao" today,
 ## "gi" later — and each family holds selectable members: the built-ins
 ## ("disabled", "ssao") plus one per discovered module under
-## res://addons/render_tuner/modules/ (a directory whose script extends
+## res://addons/render_tuner/src/modules/ (a directory whose script extends
 ## CompositorEffect and speaks the schema/apply_setting contract, joining the
 ## family its get_section() returns; modules are optional and deletable).
 ##
@@ -26,7 +26,7 @@ signal selection_changed(family: String)
 signal state_restored
 
 const FAMILIES: Array[String] = ["ao", "gi"]
-const MODULES_DIR := "res://addons/render_tuner/modules"
+const MODULES_DIR := "res://addons/render_tuner/src/modules"
 
 ## Built-in members' environment enable flags: family -> member id -> the
 ## Environment property that turns it on. Activating a member applies the

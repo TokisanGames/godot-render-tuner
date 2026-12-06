@@ -1,8 +1,8 @@
 // AO globals and helpers for the demo and Sponza shaders, independent of the
 // optional modules.
 //
-// The modules' own includes (modules/xegtao/xe_gtao.gdshaderinc,
-// modules/cortao/cortao.gdshaderinc) declare these same globals and their
+// The modules' own includes (src/modules/xegtao/xe_gtao.gdshaderinc,
+// src/modules/cortao/cortao.gdshaderinc) declare these same globals and their
 // helpers. This file exists so extras/ never breaks: these shaders must keep
 // compiling when a module folder is deleted. An absent module simply leaves
 // its global at the white default, which reads as AO = 1.0.

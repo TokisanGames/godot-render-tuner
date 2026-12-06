@@ -1,0 +1,14 @@
+[remap]
+
+importer="glsl"
+type="RDShaderFile"
+uid="uid://biic0f61voogw"
+path="res://.godot/imported/xe_gtao_depth_mip.glsl-ce65407a2989901449c849c95c13e0dc.res"
+
+[deps]
+
+source_file="res://addons/render_tuner/src/modules/xegtao/shaders/xe_gtao_depth_mip.glsl"
+dest_files=["res://.godot/imported/xe_gtao_depth_mip.glsl-ce65407a2989901449c849c95c13e0dc.res"]
+
+[params]
+

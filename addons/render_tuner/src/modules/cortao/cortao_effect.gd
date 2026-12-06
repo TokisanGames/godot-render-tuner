@@ -103,7 +103,7 @@ func _init() -> void:
 	_configure_callback()
 	var base: String = get_script().resource_path.get_base_dir()
 	if _white == null:
-		_white = load(base.path_join("../../shared/white.png"))
+		_white = load(base.path_join("../../../shared/white.png"))
 	for shader_name: String in SHADER_NAMES:
 		var path: String = base.path_join("shaders").path_join(shader_name + ".glsl")
 		var file := load(path) as RDShaderFile

@@ -3,7 +3,7 @@
 // CORTAO "multiply" apply mode (test-ao port): darkens the rendered HDR
 // colour by the occlusion, for materials that can't sample the AO themselves.
 // Upstream algorithm: Copyright (c) 2026 Daniel Isheden, MIT licence
-// (see addons/render_tuner/modules/cortao/LICENSE.txt). Sky pixels
+// (see addons/render_tuner/src/modules/cortao/LICENSE.txt). Sky pixels
 // (reverse-Z depth 0.0) are left alone.
 
 #version 450

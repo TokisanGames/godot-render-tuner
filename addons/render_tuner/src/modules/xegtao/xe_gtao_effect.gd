@@ -86,7 +86,7 @@ func _init() -> void:
 	needs_normal_roughness = true
 	_configure_callback()
 	if _white == null:
-		_white = load(get_script().resource_path.get_base_dir().path_join("../../shared/white.png"))
+		_white = load(get_script().resource_path.get_base_dir().path_join("../../../shared/white.png"))
 	RenderingServer.call_on_render_thread(_initialize_compute)
 
 

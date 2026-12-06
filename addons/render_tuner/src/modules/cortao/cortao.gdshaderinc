@@ -4,7 +4,7 @@
 // that shouldn't show occlusion: a camera without one sees the occlusion of
 // the view drawn before it, if any.
 //
-//   #include "res://addons/render_tuner/modules/cortao/cortao.gdshaderinc"
+//   #include "res://addons/render_tuner/src/modules/cortao/cortao.gdshaderinc"
 //
 //   void fragment() {
 //       AO = cortao(FRAGCOORD);

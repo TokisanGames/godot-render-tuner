@@ -4,7 +4,7 @@
 // that shouldn't show occlusion: a camera without one sees the occlusion of
 // the view drawn before it, if any.
 //
-//   #include "res://addons/render_tuner/modules/xegtao/xe_gtao.gdshaderinc"
+//   #include "res://addons/render_tuner/src/modules/xegtao/xe_gtao.gdshaderinc"
 //
 //   void fragment() {
 //       AO = xe_gtao(FRAGCOORD);

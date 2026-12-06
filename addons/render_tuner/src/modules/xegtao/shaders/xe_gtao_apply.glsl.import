@@ -1,0 +1,14 @@
+[remap]
+
+importer="glsl"
+type="RDShaderFile"
+uid="uid://v02d11tp3t5s"
+path="res://.godot/imported/xe_gtao_apply.glsl-dd86d044a3f23a9e0bdaa629586f63ef.res"
+
+[deps]
+
+source_file="res://addons/render_tuner/src/modules/xegtao/shaders/xe_gtao_apply.glsl"
+dest_files=["res://.godot/imported/xe_gtao_apply.glsl-dd86d044a3f23a9e0bdaa629586f63ef.res"]
+
+[params]
+
